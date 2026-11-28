@@ -3,7 +3,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.db import DatabaseError
-from django.test import Client, RequestFactory, SimpleTestCase, TestCase
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from pypdf import PdfReader
@@ -303,3 +303,143 @@ class GalenoPublicGuardTests(TestCase):
             )
         self.assertEqual(valid.status_code, 200)
         self.assertEqual(invalid.status_code, 400)
+
+
+class GalenoClientIpHeaderTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+
+    def _exhaust(self, remote_addr, **headers):
+        with patch(
+            "prescriptions.views.fill_prescription_pdf", return_value=b"%PDF-1.4"
+        ):
+            for _ in range(20):
+                response = self.client.post(
+                    reverse(TERAPIAS_URL),
+                    _terapias(),
+                    REMOTE_ADDR=remote_addr,
+                    **headers,
+                )
+                self.assertEqual(response.status_code, 200, headers or remote_addr)
+            blocked = self.client.post(
+                reverse(TERAPIAS_URL),
+                _terapias(),
+                REMOTE_ADDR=remote_addr,
+                **headers,
+            )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertFalse(_body(blocked).startswith(b"%PDF"))
+
+    def _one(self, remote_addr, **headers):
+        with patch(
+            "prescriptions.views.fill_prescription_pdf", return_value=b"%PDF-1.4"
+        ):
+            return self.client.post(
+                reverse(TERAPIAS_URL),
+                _terapias(),
+                REMOTE_ADDR=remote_addr,
+                **headers,
+            )
+
+    def test_unset_setting_keys_on_remote_addr_and_ignores_client_header(self):
+        header = {"HTTP_CF_CONNECTING_IP": "198.51.100.10"}
+        self._exhaust("198.51.100.20", **header)
+        still_limited = self._one(
+            "198.51.100.20", HTTP_CF_CONNECTING_IP="203.0.113.10"
+        )
+        self.assertEqual(still_limited.status_code, 429)
+        other_address = self._one(
+            "198.51.100.21", HTTP_CF_CONNECTING_IP="198.51.100.10"
+        )
+        self.assertEqual(other_address.status_code, 200)
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="CF-Connecting-IP")
+    def test_valid_header_gives_each_address_its_own_bucket(self):
+        self._exhaust("127.0.0.1", HTTP_CF_CONNECTING_IP="198.51.100.10")
+        other_header = self._one("127.0.0.1", HTTP_CF_CONNECTING_IP="2001:db8::1")
+        self.assertEqual(other_header.status_code, 200)
+        same_header = self._one("203.0.113.10", HTTP_CF_CONNECTING_IP="198.51.100.10")
+        self.assertEqual(same_header.status_code, 429)
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="CF-Connecting-IP")
+    def test_missing_header_falls_back_to_remote_addr(self):
+        self._exhaust("198.51.100.30")
+        other_address = self._one("198.51.100.31")
+        self.assertEqual(other_address.status_code, 200)
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="CF-Connecting-IP")
+    def test_invalid_header_falls_back_to_remote_addr(self):
+        self._exhaust("198.51.100.40", HTTP_CF_CONNECTING_IP="not-an-ip")
+        same_address = self._one(
+            "198.51.100.40", HTTP_CF_CONNECTING_IP="198.51.100.999"
+        )
+        self.assertEqual(same_address.status_code, 429)
+        other_address = self._one(
+            "198.51.100.41", HTTP_CF_CONNECTING_IP="not-an-ip"
+        )
+        self.assertEqual(other_address.status_code, 200)
+        request = RequestFactory().post(reverse(TERAPIAS_URL), _terapias())
+        request.META["HTTP_CF_CONNECTING_IP"] = "not-an-ip"
+        request.META.pop("REMOTE_ADDR", None)
+        response = TerapiasAmbulatoriasView.as_view()(request)
+        self.assertEqual(response.status_code, 429)
+        self.assertFalse(_body(response).startswith(b"%PDF"))
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="X-Real-IP")
+    def test_any_other_configured_header_name_is_ignored(self):
+        self._exhaust(
+            "198.51.100.50",
+            HTTP_X_REAL_IP="203.0.113.50",
+            HTTP_CF_CONNECTING_IP="198.51.100.60",
+        )
+        still_remote = self._one(
+            "198.51.100.50",
+            HTTP_X_REAL_IP="203.0.113.51",
+            HTTP_CF_CONNECTING_IP="2001:db8::2",
+        )
+        self.assertEqual(still_remote.status_code, 429)
+        other_address = self._one(
+            "198.51.100.51",
+            HTTP_X_REAL_IP="203.0.113.50",
+        )
+        self.assertEqual(other_address.status_code, 200)
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="CF-Connecting-IP")
+    def test_forwarded_for_is_ignored(self):
+        self._exhaust(
+            "198.51.100.70",
+            HTTP_X_FORWARDED_FOR="203.0.113.70",
+        )
+        same_forwarded = self._one(
+            "198.51.100.71",
+            HTTP_X_FORWARDED_FOR="203.0.113.70",
+        )
+        self.assertEqual(same_forwarded.status_code, 200)
+        self._exhaust(
+            "127.0.0.1",
+            HTTP_CF_CONNECTING_IP="198.51.100.72",
+            HTTP_X_FORWARDED_FOR="203.0.113.72",
+        )
+        forwarded_changed = self._one(
+            "203.0.113.73",
+            HTTP_CF_CONNECTING_IP="198.51.100.72",
+            HTTP_X_FORWARDED_FOR="198.51.100.73",
+        )
+        self.assertEqual(forwarded_changed.status_code, 429)
+
+    @override_settings(GALENO_CLIENT_IP_HEADER="CF-Connecting-IP")
+    def test_identity_exception_returns_429_without_a_pdf(self):
+        request = RequestFactory().post(reverse(TERAPIAS_URL), _terapias())
+
+        class ExplodingMeta(dict):
+            def get(self, key, default=None):
+                raise RuntimeError("identity lookup failed")
+
+        request.META = ExplodingMeta()
+        with patch(
+            "prescriptions.views.fill_prescription_pdf", return_value=b"%PDF-1.4"
+        ) as fill_pdf:
+            response = TerapiasAmbulatoriasView.as_view()(request)
+        self.assertEqual(response.status_code, 429)
+        self.assertFalse(_body(response).startswith(b"%PDF"))
+        self.assertEqual(fill_pdf.call_count, 0)

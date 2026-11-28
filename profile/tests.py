@@ -169,9 +169,9 @@ class ProfileApiPermissionTests(TestCase):
         self.assertEqual(self.owner.name, "Owner Renamed")
 
         other = self.client.patch(self.other_url, {"name": "Hijacked"}, format="json")
-        self.assertIn(other.status_code, (401, 403))
+        self.assertEqual(other.status_code, 404)
         deleted = self.client.delete(self.other_url)
-        self.assertIn(deleted.status_code, (401, 403))
+        self.assertEqual(deleted.status_code, 404)
         self.other.refresh_from_db()
         self.assertEqual(self.other.name, "Other")
         self.assertTrue(self.user_model.objects.filter(pk=self.other.pk).exists())
@@ -244,4 +244,38 @@ class ProfileApiPermissionTests(TestCase):
             self.user_model.objects.filter(
                 email="distinctiveoperator@example.com"
             ).exists()
+        )
+
+    def test_non_staff_list_and_retrieve_are_limited_to_self(self):
+        self.client.force_authenticate(self.owner)
+        listing = self.client.get(self.list_url)
+        self.assertEqual(listing.status_code, 200)
+        emails = {row["email"] for row in listing.json()["results"]}
+        self.assertEqual(emails, {"owner@example.com"})
+
+        own = self.client.get(self.owner_url)
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(own.json()["email"], "owner@example.com")
+
+        other = self.client.get(self.other_url)
+        self.assertEqual(other.status_code, 404)
+        self.assertNotIn(b"other@example.com", other.content)
+
+    def test_staff_list_returns_every_profile(self):
+        self.client.force_authenticate(self.staff)
+        listing = self.client.get(self.list_url)
+        self.assertEqual(listing.status_code, 200)
+        emails = {row["email"] for row in listing.json()["results"]}
+        self.assertTrue(
+            {"owner@example.com", "other@example.com", "staff@example.com", "super@example.com"}
+            <= emails
+        )
+
+        self.client.force_authenticate(self.superuser)
+        privileged = self.client.get(self.list_url)
+        self.assertEqual(privileged.status_code, 200)
+        privileged_emails = {row["email"] for row in privileged.json()["results"]}
+        self.assertTrue(
+            {"owner@example.com", "other@example.com", "super@example.com"}
+            <= privileged_emails
         )

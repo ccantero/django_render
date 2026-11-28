@@ -1,9 +1,9 @@
 ---
 doc_id: architecture
-doc_version: 1.1.34
+doc_version: 1.1.35
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-15
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
 
@@ -80,8 +80,10 @@ prescriptions/
   with capacity validation), bundled blank PDFs and Carlito font under
   `assets/`, mounted at `/prescripciones-galeno/`, `/terapias-ambulatorias/`,
   and `/escolaridad-especial/`; no models. PDF POSTs use the existing
-  database rate-limit table with scope `galeno_pdf` (20 per 10 minutes per
-  `REMOTE_ADDR`). DNI is 7 or 8 ASCII digits after dots are removed.
+  database rate-limit table with scope `galeno_pdf` (20 per 10 minutes).
+  The default identity is `REMOTE_ADDR`. `GALENO_CLIENT_IP_HEADER` accepts
+  only `CF-Connecting-IP`; a missing or invalid value falls back to
+  `REMOTE_ADDR`. DNI is 7 or 8 ASCII digits after dots are removed.
   Linked from the shared `core/templates/base.html` navbar as a single
   Prescripciones Galeno entry; form pages link back to the hub.
   Templates extend `base.html` (`body_class` `prescriptions-page`) and scope

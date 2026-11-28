@@ -1,9 +1,9 @@
 ---
 doc_id: project-plan
-doc_version: 1.1.34
+doc_version: 1.1.35
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-15
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
 
@@ -203,7 +203,7 @@ Additional pending visibility work:
 - Home/auth-adjacent pages, Telegram webhook listener, bot-control endpoints, and bot-owned table mappings remain in `core`.
 - Dashboard pause/resume keeps the operator in the HTML UI. The request records desired `core_botcontrol` state only, requires confirmation on every pause POST (HTML and JSON), and does not claim the bot has applied it. A failed browser response is not replayed. Stop, resume, and status require staff or superuser.
 - Profile API creation is staff or superuser only, anonymous profile access is denied, and new passwords run the configured password validators.
-- Public Galeno PDF posts are limited to 20 per 10 minutes per `REMOTE_ADDR`, and DNI input must be 7 or 8 ASCII digits after dots are removed. Profile creation checks password similarity against the submitted email and name.
+- Public Galeno PDF posts are limited to 20 per 10 minutes. The default identity is `REMOTE_ADDR`. `GALENO_CLIENT_IP_HEADER=CF-Connecting-IP` uses that header when it is a valid IP address and otherwise falls back to `REMOTE_ADDR`. DNI input must be 7 or 8 ASCII digits after dots are removed. Profile creation checks password similarity against the submitted email and name. A non-staff user can list and retrieve only their own profile.
 - DRF endpoints exist for user profiles and currency/exchange-rate resources.
 - drf-spectacular schema and Swagger views are wired at `/api/schema` and `/api/docs`.
 - Test configuration exists for Django test runner and pytest-django.

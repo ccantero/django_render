@@ -1,13 +1,39 @@
 ---
 doc_id: changelog
-doc_version: 1.1.69
+doc_version: 1.1.70
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-15
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-11-28 - Limit profile reads and optional Galeno client address
+
+Type: behavior
+Runtime version: 3.0.0
+Schema version: unknown
+Docs affected:
+- README.md
+- PLAN.md
+- docs/PROJECT_STATE.md
+- docs/ARCHITECTURE.md
+- docs/DESIGN.md
+- docs/CHANGELOG.md
+
+Summary:
+- A non-staff user can list and retrieve only their own profile. Another profile returns HTTP 404. Staff and superuser lists stay unfiltered.
+- `GALENO_CLIENT_IP_HEADER` is optional. Unset, the public Galeno PDF limit still keys on `REMOTE_ADDR`. The only accepted value is `CF-Connecting-IP`. Any other configured name is ignored. A present header is used only when it parses as an IPv4 or IPv6 address; otherwise the limit falls back to `REMOTE_ADDR`. `X-Forwarded-For` is not read. A missing `REMOTE_ADDR`, or an error while choosing the identity, still returns HTTP 429 and no PDF.
+- App `VERSION` stays `3.0.0`.
+
+Operator impact:
+- Non-staff API clients no longer receive other account names or emails from `/api/profiles/`.
+- Leave `GALENO_CLIENT_IP_HEADER` unset until the deployment proxy is confirmed to set `CF-Connecting-IP`. Whether that header separates clients remains NEEDS_RUNTIME_VERIFICATION.
+
+Validation:
+- Focused profile and Galeno identity tests, then the full pytest suite.
+- KPI registry reviewed; no update needed.
 
 ## 2026-11-15 - Tighten permissions on profile API and bot control
 

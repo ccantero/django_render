@@ -1,5 +1,7 @@
+import ipaddress
 from datetime import timedelta
 
+from django.conf import settings
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils.http import content_disposition_header
@@ -13,17 +15,52 @@ from .pdf import LAYOUT_ESCOLARIDAD, LAYOUT_TERAPIAS, fill_prescription_pdf
 GALENO_PDF_SCOPE = "galeno_pdf"
 GALENO_PDF_LIMIT = 20
 GALENO_PDF_WINDOW = timedelta(minutes=10)
+_TRUSTED_CLIENT_IP_HEADER = "CF-Connecting-IP"
 
 
-def _galeno_identity(request):
-    try:
-        value = request.META.get("REMOTE_ADDR")
-    except Exception:
-        return None
+def _remote_addr(request):
+    value = request.META.get("REMOTE_ADDR")
     if not isinstance(value, str):
         return None
     value = value.strip()
     return value or None
+
+
+def _trusted_header_name():
+    configured = getattr(settings, "GALENO_CLIENT_IP_HEADER", "") or ""
+    if not isinstance(configured, str):
+        return ""
+    configured = configured.strip()
+    if configured == _TRUSTED_CLIENT_IP_HEADER:
+        return configured
+    return ""
+
+
+def _header_ip(request, header_name):
+    meta_key = "HTTP_" + header_name.upper().replace("-", "_")
+    raw = request.META.get(meta_key)
+    if not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    ipaddress.ip_address(candidate)
+    return candidate
+
+
+def _galeno_identity(request):
+    try:
+        header_name = _trusted_header_name()
+        if header_name:
+            try:
+                parsed = _header_ip(request, header_name)
+            except ValueError:
+                parsed = None
+            if parsed:
+                return parsed
+        return _remote_addr(request)
+    except Exception:
+        return None
 
 
 def _galeno_rate_limited(request):
