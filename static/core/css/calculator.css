@@ -14,20 +14,49 @@
   font-size: 16px;
 }
 
-.calculator-page .calculator-results .alert {
-  margin-bottom: 1rem;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-}
-
+.calculator-page .calculator-results-card,
 .calculator-page .calculator-rates {
   margin: 0 0 1rem;
   padding: 0.85rem 1rem;
-  border: 1px solid #dee2e6;
+  border: 1px solid var(--border);
   border-radius: 0.25rem;
-  background: #f8f9fa;
-  color: #343a40;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.calculator-page .calculator-block-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.calculator-page .calculator-amount-large {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.calculator-page .calculator-debt {
+  margin-top: 1rem;
+}
+
+.calculator-page .calculator-debt .calculator-amount {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin: 0.35rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.calculator-page .calculator-rate-date,
+.calculator-page .calculator-rate-source {
+  color: var(--muted);
 }
 
 .calculator-page .calculator-rates-title {

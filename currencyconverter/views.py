@@ -1,8 +1,11 @@
 from django.shortcuts import render
 from django.http import HttpResponse, JsonResponse
+from django.template.defaultfilters import floatformat
+from django.utils import timezone
 from django.views import generic
 
 from currencyconverter.models import Currency,ExchangeRate
+from django_render.version import BUENOS_AIRES
 from currencyconverter.forms import UVAForm
 from currencyconverter.serializers import CurrencySerializer,ExchangeRateSerializer, CurrencyDetailSerializer
 
@@ -38,7 +41,7 @@ def pwa_manifest(request):
 
 
 def pwa_service_worker(request):
-    script = """const CACHE = 'calculadora-uva-v2';
+    script = """const CACHE = 'calculadora-uva-v3';
 const PUBLIC_PAGES = [
   '/currencyconverter/calculadora_uva/',
   '/currencyconverter/exchangerates/'
@@ -86,6 +89,102 @@ self.addEventListener('fetch', event => {
 """
     return HttpResponse(script, content_type="application/javascript")
 
+UNAVAILABLE = "no disponible"
+RATE_SOURCES = {
+    "ARS_UVA": "Banco Ciudad",
+    "USD_OFFICIAL": "dolarapi.com",
+    "USD_BLUE": "dolarapi.com",
+}
+
+
+def _load_rate(key):
+    matches = list(ExchangeRate.objects.filter(key__iexact=key)[:2])
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
+def _usable_quote(rate):
+    if rate is None or rate.last_quote is None:
+        return None
+    quote = rate.last_quote
+    if not quote > 0:
+        return None
+    return quote
+
+
+def _format_es_ar_number(value):
+    formatted = floatformat(value, 2)
+    if not formatted:
+        return None
+    text = str(formatted)
+    negative = text.startswith("-")
+    body = text[1:] if negative else text
+    if "." not in body:
+        whole, frac = body, "00"
+    else:
+        whole, frac = body.split(".", 1)
+    frac = (frac + "00")[:2]
+    groups = []
+    remaining = whole
+    while remaining:
+        groups.append(remaining[-3:])
+        remaining = remaining[:-3]
+    grouped = ".".join(reversed(groups))
+    sign = "-" if negative else ""
+    return f"{sign}{grouped},{frac}"
+
+
+def _format_ars(value):
+    number = _format_es_ar_number(value)
+    if number is None:
+        return UNAVAILABLE
+    return f"$ {number}"
+
+
+def _format_usd(value):
+    number = _format_es_ar_number(value)
+    if number is None:
+        return UNAVAILABLE
+    return f"US$ {number}"
+
+
+def _buenos_aires_date(value):
+    if value is None:
+        return ""
+    if timezone.is_naive(value):
+        value = timezone.make_aware(value, timezone.utc)
+    return value.astimezone(BUENOS_AIRES).strftime("%d/%m/%Y")
+
+
+def _rate_presentation(rate, source):
+    quote = _usable_quote(rate)
+    if quote is None:
+        return {"available": False, "value": UNAVAILABLE, "date": "", "source": ""}
+    return {
+        "available": True,
+        "value": _format_ars(quote),
+        "date": _buenos_aires_date(rate.last_update),
+        "source": source,
+    }
+
+
+def _parse_amount(raw):
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _amount_from_request(request, query_name, cookie_name):
+    if request.GET.get(query_name):
+        return _parse_amount(request.GET.get(query_name))
+    cookie = request.COOKIES.get(cookie_name)
+    if cookie and cookie != "undefined":
+        return _parse_amount(cookie)
+    return 0.0
+
+
 class UVAFormView(generic.FormView):
     template_name = 'currencyconverter/uvaform.html'
     form_class = UVAForm
@@ -96,72 +195,37 @@ class UVAFormView(generic.FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        green_quote = 1.0
-        uva_quote = 1.0
-        blue_quote = 1.0
+        official_rate = _load_rate("USD_OFFICIAL")
+        blue_rate = _load_rate("USD_BLUE")
+        uva_rate = _load_rate("ARS_UVA")
+        official = _usable_quote(official_rate)
+        blue = _usable_quote(blue_rate)
+        uva = _usable_quote(uva_rate)
+        cuota = _amount_from_request(self.request, "cuota", "_cuota__")
+        saldo = _amount_from_request(self.request, "saldo", "_deuda__")
 
-        if len(ExchangeRate.objects.filter(key__iexact="USD_OFFICIAL")) == 1:
-            a_exchangerate = ExchangeRate.objects.filter(key__iexact="USD_OFFICIAL")[0]
-            green_quote = a_exchangerate.last_quote
-
-        if len(ExchangeRate.objects.filter(key__iexact="USD_BLUE")) == 1:
-            a_exchangerate = ExchangeRate.objects.filter(key__iexact="USD_BLUE")[0]
-            blue_quote = a_exchangerate.last_quote
-
-        if len(ExchangeRate.objects.filter(key__iexact="ARS_UVA")) == 1:
-            a_exchangerate = ExchangeRate.objects.filter(key__iexact="ARS_UVA")[0]
-            uva_quote = a_exchangerate.last_quote
-
-        context['current_usd_quote'] = green_quote
-        context['current_uva_quote'] = uva_quote
-
-        if self.request.GET.get('cuota') :
-            # I have receieved on URL
-            try:
-                cuota_val = float(self.request.GET.get('cuota'))
-                context['cuota'] = cuota_val
-                context['cuota_calculada'] = cuota_val * uva_quote
-            except (ValueError, TypeError):
-                context['cuota'] = 0.0
-                context['cuota_calculada'] = 0.0
-        elif self.request.COOKIES.get('_cuota__') and self.request.COOKIES.get('_cuota__') != "undefined":
-            try:
-                cuota_val = float(self.request.COOKIES.get('_cuota__'))
-                context['cuota'] = cuota_val
-                context['cuota_calculada'] = cuota_val * uva_quote
-            except (ValueError, TypeError):
-                context['cuota'] = 0.0
-                context['cuota_calculada'] = 0.0
+        context["cuota"] = cuota
+        context["saldo"] = saldo
+        context["from_query"] = (
+            "cuota" in self.request.GET or "saldo" in self.request.GET
+        )
+        if uva is None:
+            context["cuota_ars_display"] = UNAVAILABLE
         else:
-            context['cuota'] = 0.0
-            context['cuota_calculada'] = 0.0
-
-        if self.request.GET.get('saldo'):
-            # I have receieved on URL
-            try:
-                saldo_val = float(self.request.GET.get('saldo'))
-                context['saldo'] = saldo_val
-                context['saldo_calculado_usd'] = saldo_val * uva_quote / green_quote
-                context['saldo_calculado_usd_blue'] = saldo_val * uva_quote / blue_quote
-            except (ValueError, TypeError):
-                context['saldo'] = 0.0
-                context['saldo_calculado_usd'] = 0.0
-                context['saldo_calculado_usd_blue'] = 0.0
-        elif self.request.COOKIES.get('_deuda__') and self.request.COOKIES.get('_deuda__') != "undefined":
-            try:
-                saldo_val = float(self.request.COOKIES.get('_deuda__'))
-                context['saldo'] = saldo_val
-                context['saldo_calculado_usd'] = saldo_val * uva_quote / green_quote
-                context['saldo_calculado_usd_blue'] = saldo_val * uva_quote / blue_quote
-            except (ValueError, TypeError):
-                context['saldo'] = 0.0
-                context['saldo_calculado_usd'] = 0.0
-                context['saldo_calculado_usd_blue'] = 0.0
+            context["cuota_ars_display"] = _format_ars(cuota * uva)
+        if uva is None or official is None:
+            context["debt_official_display"] = UNAVAILABLE
         else:
-            context['saldo'] = 0.0
-            context['saldo_calculado_usd'] = 0.0
-            context['saldo_calculado_usd_blue'] = 0.0
-
+            context["debt_official_display"] = _format_usd(saldo * uva / official)
+        if uva is None or blue is None:
+            context["debt_blue_display"] = UNAVAILABLE
+        else:
+            context["debt_blue_display"] = _format_usd(saldo * uva / blue)
+        context["uva_rate"] = _rate_presentation(uva_rate, RATE_SOURCES["ARS_UVA"])
+        context["official_rate"] = _rate_presentation(
+            official_rate, RATE_SOURCES["USD_OFFICIAL"]
+        )
+        context["blue_rate"] = _rate_presentation(blue_rate, RATE_SOURCES["USD_BLUE"])
         return context
 
 from rest_framework.renderers import TemplateHTMLRenderer, JSONRenderer

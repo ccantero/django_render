@@ -2,7 +2,8 @@
 
 {% block extra_head %}
   <link rel="manifest" href="{% url 'currencyconverter:pwa-manifest' %}">
-  <meta name="theme-color" content="#343a40">
+  <meta name="theme-color" content="#343a40" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8f9fa" media="(prefers-color-scheme: light)">
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('{% url 'currencyconverter:pwa-service-worker' %}');</script>
 {% endblock %}
 

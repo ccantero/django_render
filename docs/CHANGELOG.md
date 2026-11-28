@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.71
+doc_version: 1.1.72
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -8,6 +8,37 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-11-28 - Clarify the UVA calculator results
+
+Type: behavior
+Runtime version: 3.2.0
+Schema version: unknown
+Docs affected:
+- README.md
+- PLAN.md
+- docs/PROJECT_STATE.md
+- docs/ARCHITECTURE.md
+- docs/DESIGN.md
+- docs/CHANGELOG.md
+
+Summary:
+- Calculadora UVA shows one themed results card. Cuota mensual is the ARS installment. Deuda total shows USD oficial and USD blue at the same smaller size. The debt is not shown in ARS. The green success alerts are gone.
+- Field labels are Monto cuota (UVA) and Monto deuda (UVA). Both inputs use `inputmode="decimal"`. Entered amounts stay plain numbers.
+- Valores usados lists UVA (Banco Ciudad), USD oficial, and USD blue (dolarapi.com). A usable quote includes its es-AR value and the America/Buenos_Aires date of `last_update` as DD/MM/YYYY. A missing row or a quote that is not greater than zero is `no disponible`, with no invented value or date.
+- Amounts on this page use es-AR formatting. `LANGUAGE_CODE` is unchanged. With all three quotes usable, the arithmetic is unchanged: cuota times UVA, and saldo times UVA divided by the official or blue quote.
+- The last amounts are stored in the browser under `calculadora_uva_amounts`. If that store is empty, the page reads the existing `_cuota__` and `_deuda__` cookies once. Calculating still uses `GET ?cuota=&saldo=`.
+- The calculator and exchange-rate pages set dark and light `theme-color` metas with `prefers-color-scheme` media and no longer add an unscoped meta. The service worker cache name is `calculadora-uva-v3`.
+- App `VERSION` is `3.2.0`.
+
+Operator impact:
+- The public calculator separates the installment from the two USD debt figures and shows which quote, date, and source were used.
+- A missing or non-positive rate no longer becomes 1 and no longer produces a 500. The affected figure stays `no disponible`.
+- An iPhone check of the card in light mode, dark mode, and the installed calculator PWA is NEEDS_RUNTIME_VERIFICATION. Production quotes were not read.
+
+Validation:
+- One test per listed case, then the full pytest suite.
+- KPI registry reviewed; no update needed.
 
 ## 2026-11-28 - Follow the OS color scheme, dark by default
 

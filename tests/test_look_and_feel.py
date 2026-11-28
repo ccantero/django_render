@@ -174,8 +174,10 @@ class AboutAndCalculatorTests(TestCase):
         html = response.content.decode()
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(">Monto cuota<", html)
-        self.assertIn(">Monto deuda<", html)
+        self.assertIn(">Monto cuota (UVA)<", html)
+        self.assertIn(">Monto deuda (UVA)<", html)
+        self.assertNotIn(">Monto cuota<", html)
+        self.assertNotIn(">Monto deuda<", html)
         self.assertNotIn(">Amount cuota<", html)
         self.assertNotIn(">Amount deuda<", html)
 
