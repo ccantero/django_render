@@ -1,11 +1,35 @@
 ---
 doc_id: workflow-evidence
-doc_version: 1.0.6
+doc_version: 1.0.7
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
 source_repo: django_render
 ---
+
+# Workflow evidence — Valores usados single line (2026-11-28)
+
+task_mode: STANDARD
+phases_completed: planner, implementer, tester, documentator
+impact: behavior
+planner: problem: Valores usados rows put the name, quote, date, and source in one flex row, so a narrow screen splits the quote from its dollar sign; owner decision is one line per rate, name left and value right, with no date and no provider name; scope: uvaform.html Valores usados markup, calculator.css, removal of those display fields from UVAFormView context, service worker cache calculadora-uva-v4, VERSION 3.2.1, matching tests and docs; out of scope: formulas, formatting helper output, fail-safe quote rules, rate updaters, models, migrations, dependencies, docs/DATA_CONTRACT.md, binancebot, merge and deploy; components: uvaform.html, calculator.css, currencyconverter/views.py context and cache string, currencyconverter/tests.py, tests/test_deploy_version.py, VERSION; contract impact: none; logging impact: none; versioning: VERSION 3.2.0 to 3.2.1, touched doc_version patches, last_verified_at 2026-11-28; schema/DER: none; test strategy: failing assertions for absent date and source, single-line nowrap value, cache v4, and VERSION 3.2.1, then the full suite; risks: a real iPhone at 320-430px was not opened here, and the cache rename drops the previous PWA cache on activate
+implementation: each Valores usados row is a flex line matching Deuda total, with white-space nowrap and flex-shrink 0 on the value; the template renders uva_rate.value, official_rate.value, and blue_rate.value only; _rate_presentation no longer returns date or source; RATE_SOURCES and _buenos_aires_date are removed; usable quotes stay cuota times UVA and saldo times UVA divided by the quote; a missing or non-positive quote stays no disponible and HTTP 200; cache name is calculadora-uva-v4
+tests_created: currencyconverter/tests.py asserts the Valores usados region has no Banco Ciudad, no dolarapi.com, and no DD/MM/YYYY, including missing and non-positive rates, and test_valores_usados_rows_are_single_line_with_nowrap_value asserts one name and one value per row plus white-space nowrap and the Deuda total flex properties; tests/test_deploy_version.py expects VERSION 3.2.1 and calculadora-uva-v4
+failing_test_proof: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest currencyconverter/tests.py::PublicTestViews tests/test_deploy_version.py::AppVersionSourceTests::test_version_file_is_core_semver tests/test_deploy_version.py::DeployVersionHttpTests::test_service_worker_refreshes_navigation_html_and_skips_version -q before the fix: 14 failed, 22 passed. Failures were Banco Ciudad, dolarapi.com, and dates still inside Valores usados, the missing nowrap rule, cache calculadora-uva-v3, and VERSION 3.2.0. After the fix the same command passed 30 tests and 6 subtests.
+tests_executed: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q: 561 passed, 3 skipped, 0 failed, 61 subtests passed in 68.68s
+pending_issues: iPhone visual check at 320-430px in light mode, dark mode, and the installed calculator PWA is NEEDS_RUNTIME_VERIFICATION; CI and Codex review were not run; production quotes were not read; no migration
+docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md, docs/KPI_REGISTRY.md, docs/db not applicable
+docs_updated: README.md 1.1.55, PLAN.md 1.1.38, docs/PROJECT_STATE.md 1.1.59, docs/ARCHITECTURE.md 1.1.38, docs/DESIGN.md 1.1.49, docs/CHANGELOG.md 1.1.73, .codex/workflow-evidence.md 1.0.7, VERSION 3.2.1; last_verified_at 2026-11-28; DATA_CONTRACT and KPI_REGISTRY reviewed, no update needed
+changelog: updated
+schema_der: not_applicable: no schema, migration, or DER change
+data_contract_sync: not_applicable: docs/DATA_CONTRACT.md reviewed and bot-owned semantics were not changed
+logging_observability: reviewed, no runtime logging change
+kpi_registry_reviewed: yes
+kpi_registry_updated: not-needed
+kpi_registry_sync_checked: not-available
+kpi_registry_notes: reviewed, no update needed; no metric formula, source, status, or operator KPI output changed
+protected_infrastructure: no changes to AGENTS.md or .codex/hooks, .codex/lib, .codex/templates
+final_report: planner recorded above; failing proof 14 failed and 22 passed before the fix; code is the Valores usados markup, calculator.css, view-context date and source removal, cache v4, and VERSION 3.2.1; full suite 561 passed, 3 skipped, 0 failed, 61 subtests passed; docs and changelog updated; logging unchanged; schema and DER unchanged; pending iPhone, CI, and Codex review
 
 # Workflow evidence — UVA calculator clarity and blue quote (2026-11-28)
 

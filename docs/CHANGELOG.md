@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.72
+doc_version: 1.1.73
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -8,6 +8,34 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-11-28 - Keep Valores usados on one line
+
+Type: behavior
+Runtime version: 3.2.1
+Schema version: unknown
+Docs affected:
+- README.md
+- PLAN.md
+- docs/PROJECT_STATE.md
+- docs/ARCHITECTURE.md
+- docs/DESIGN.md
+- docs/CHANGELOG.md
+
+Summary:
+- Each Valores usados row is one line. The name (UVA, USD oficial, or USD blue) stays on the left and the es-AR quote stays on the right. The quote uses `white-space: nowrap`, so the `$` stays with the number.
+- The block no longer shows the quote date or the provider name. The calculator view context no longer includes those display fields.
+- A missing row or a quote that is not greater than zero is still `no disponible`. The page still returns HTTP 200. Usable-rate arithmetic is unchanged.
+- The service worker cache name is `calculadora-uva-v4`.
+- App `VERSION` is `3.2.1`.
+
+Operator impact:
+- The public calculator no longer prints Banco Ciudad, dolarapi.com, or the quote date under Valores usados.
+- An iPhone check at 320-430px in light mode, dark mode, and the installed calculator PWA is NEEDS_RUNTIME_VERIFICATION. Production quotes were not read.
+
+Validation:
+- Focused calculator and version tests, then the full pytest suite.
+- KPI registry reviewed; no update needed.
 
 ## 2026-11-28 - Clarify the UVA calculator results
 

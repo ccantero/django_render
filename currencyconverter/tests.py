@@ -71,6 +71,22 @@ class PublicTestViews(TestCase):
         self.assertIsNotNone(match, html)
         return match.group(0)
 
+    def _rates_region(self, html):
+        start = html.find('aria-label="Valores usados para calcular"')
+        self.assertGreaterEqual(start, 0, html)
+        end = html.find("calculator-results-card", start)
+        self.assertGreater(end, start, html)
+        return html[start:end]
+
+    def _assert_rates_region_has_no_date_or_source(self, html):
+        region = self._rates_region(html)
+        self.assertNotIn("Banco Ciudad", region)
+        self.assertNotIn("dolarapi.com", region)
+        self.assertNotRegex(region, r"\d{2}/\d{2}/\d{4}")
+        self.assertNotIn("calculator-rate-date", region)
+        self.assertNotIn("calculator-rate-source", region)
+        return region
+
     def test_pwa_manifest_is_scoped_to_currencyconverter(self):
         response = self.client.get('/currencyconverter/manifest.json')
 
@@ -143,18 +159,13 @@ class PublicTestViews(TestCase):
         blue = self._rate_block(html, "USD_BLUE")
         self.assertIn("UVA", uva)
         self.assertIn("$ 987,65", uva)
-        self.assertIn("05/03/2026", uva)
-        self.assertIn("Banco Ciudad", uva)
         self.assertIn("USD oficial", official)
         self.assertIn("$ 1.234,56", official)
-        self.assertIn("05/03/2026", official)
-        self.assertIn("dolarapi.com", official)
         self.assertIn("USD blue", blue)
         self.assertIn("$ 1.500,25", blue)
-        self.assertIn("05/03/2026", blue)
-        self.assertIn("dolarapi.com", blue)
         self.assertNotContains(response, "$ 1234.56")
         self.assertNotContains(response, "$ 987.65")
+        self._assert_rates_region_has_no_date_or_source(html)
 
     def test_get_currencies_no_authentication(self):
         self.client = APIClient()
@@ -311,6 +322,7 @@ class PublicTestViews(TestCase):
         self.assertIn("no disponible", blue_rate)
         self.assertNotIn(QUOTE_DATE, blue_rate)
         self.assertNotIn("$", blue_rate)
+        self._assert_rates_region_has_no_date_or_source(html)
 
     def test_usd_blue_zero_or_negative_quote_shows_no_disponible(self):
         self._create_rates()
@@ -328,6 +340,7 @@ class PublicTestViews(TestCase):
                 self.assertIn("no disponible", blue_rate)
                 self.assertNotIn(QUOTE_DATE, blue_rate)
                 self.assertNotIn("$", blue_rate)
+                self._assert_rates_region_has_no_date_or_source(html)
 
     def test_missing_official_returns_200_without_official_figure(self):
         self._create_rates(omit=("USD_OFFICIAL",))
@@ -343,6 +356,7 @@ class PublicTestViews(TestCase):
         self.assertIn("no disponible", official_rate)
         self.assertNotIn(QUOTE_DATE, official_rate)
         self.assertNotIn("$", official_rate)
+        self._assert_rates_region_has_no_date_or_source(html)
 
     def test_missing_uva_returns_200_without_computed_figures(self):
         self._create_rates(omit=("ARS_UVA",))
@@ -358,8 +372,7 @@ class PublicTestViews(TestCase):
         self.assertIn("no disponible", uva_rate)
         self.assertNotIn(QUOTE_DATE, uva_rate)
         self.assertNotIn("$", uva_rate)
-        self.assertIn(QUOTE_DATE, self._rate_block(html, "USD_OFFICIAL"))
-        self.assertIn(QUOTE_DATE, self._rate_block(html, "USD_BLUE"))
+        self._assert_rates_region_has_no_date_or_source(html)
 
     def test_zero_official_or_uva_quote_returns_200_without_that_figure(self):
         self._create_rates()
@@ -385,6 +398,7 @@ class PublicTestViews(TestCase):
                 self.assertIn("no disponible", rate)
                 self.assertNotIn(QUOTE_DATE, rate)
                 self.assertNotIn("$", rate)
+                self._assert_rates_region_has_no_date_or_source(html)
                 if key == "USD_OFFICIAL":
                     self.assertEqual(self._amount(html, "amount_ars"), ARS_DISPLAY)
                     self.assertEqual(self._amount(html, "amount_usd_blue"), USD_BLUE_DISPLAY)
@@ -398,6 +412,7 @@ class PublicTestViews(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertNotRegex(html, r"\d{2}/\d{2}/\d{4}")
+        self._assert_rates_region_has_no_date_or_source(html)
         for key in ("ARS_UVA", "USD_OFFICIAL", "USD_BLUE"):
             block = self._rate_block(html, key)
             self.assertIn("no disponible", block)
@@ -454,13 +469,75 @@ class PublicTestViews(TestCase):
         self.assertIsNone(UNSCOPED_THEME_COLOR.search(calculator))
         self.assertIsNone(UNSCOPED_THEME_COLOR.search(rates))
 
-    def test_service_worker_cache_is_calculadora_uva_v3(self):
+    def test_valores_usados_rows_are_single_line_with_nowrap_value(self):
+        template = (
+            REPO_ROOT / "currencyconverter/templates/currencyconverter/uvaform.html"
+        ).read_text(encoding="utf-8")
+        stylesheet = (REPO_ROOT / "static/core/css/calculator.css").read_text(
+            encoding="utf-8"
+        )
+        rates_markup = template.split(
+            'aria-label="Valores usados para calcular"', 1
+        )[1].split("calculator-results-card", 1)[0]
+        self.assertNotIn("calculator-rate-date", rates_markup)
+        self.assertNotIn("calculator-rate-source", rates_markup)
+        self.assertNotIn("Banco Ciudad", rates_markup)
+        self.assertNotIn("dolarapi.com", rates_markup)
+
+        self.assertIn(".calculator-page .calculator-rate-value", stylesheet)
+        value_rule = stylesheet.split(
+            ".calculator-page .calculator-rate-value", 1
+        )[1].split("}", 1)[0]
+        self.assertIn("white-space: nowrap", value_rule)
+        rate_rule = stylesheet.split(".calculator-page .calculator-rate {", 1)[1].split(
+            "}", 1
+        )[0]
+        debt_rule = stylesheet.split(
+            ".calculator-page .calculator-debt .calculator-amount {", 1
+        )[1].split("}", 1)[0]
+        for prop in (
+            "display: flex",
+            "justify-content: space-between",
+            "align-items: baseline",
+            "gap: 1rem",
+        ):
+            self.assertIn(prop, rate_rule)
+            self.assertIn(prop, debt_rule)
+
+        when = datetime(2026, 10, 18, 15, 0, tzinfo=dt_timezone.utc)
+        self._create_rates(official=1234.56, blue=1500.25, uva=2159.10, when=when)
+        response = self._page()
+        html = self._html(response)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self._assert_rates_region_has_no_date_or_source(html)
+        for key, name, value in (
+            ("ARS_UVA", "UVA", "$ 2.159,10"),
+            ("USD_OFFICIAL", "USD oficial", "$ 1.234,56"),
+            ("USD_BLUE", "USD blue", "$ 1.500,25"),
+        ):
+            block = self._rate_block(html, key)
+            self.assertIn(f'class="calculator-rate-name">{name}</span>', block)
+            self.assertEqual(block.count("calculator-rate-name"), 1)
+            self.assertEqual(block.count("calculator-rate-value"), 1)
+            self.assertIn(value, block)
+            self.assertNotIn("calculator-rate-date", block)
+            self.assertNotIn("calculator-rate-source", block)
+        for presented in (
+            response.context["uva_rate"],
+            response.context["official_rate"],
+            response.context["blue_rate"],
+        ):
+            self.assertNotIn("date", presented)
+            self.assertNotIn("source", presented)
+            self.assertIn("value", presented)
+
+    def test_service_worker_cache_is_calculadora_uva_v4(self):
         response = self.client.get("/currencyconverter/service-worker.js")
         script = response.content.decode()
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("const CACHE = 'calculadora-uva-v3';", script)
-        self.assertNotIn("calculadora-uva-v2", script)
+        self.assertIn("const CACHE = 'calculadora-uva-v4';", script)
+        self.assertNotIn("calculadora-uva-v3", script)
 
     def test_local_storage_read_write_and_cookie_get_still_works(self):
         script = (

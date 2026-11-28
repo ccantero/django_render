@@ -1,6 +1,6 @@
 ---
 doc_id: design
-doc_version: 1.1.48
+doc_version: 1.1.49
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -23,7 +23,7 @@ version, documentation freshness, contract freshness, and projection freshness
 without manually inspecting repository history.
 
 The deployed app version is the root `VERSION` SemVer. `1.0.0` is the initial
-baseline. The current file is `3.2.0`. `doc_version` in these files is not that version. The shared footer
+baseline. The current file is `3.2.1`. `doc_version` in these files is not that version. The shared footer
 and `GET /version/` show the app version and the short commit. The Buenos
 Aires time is the explicit `DEPLOYED_AT` or `stamp_build` instant, or
 `unknown` when neither was recorded. Schema version, strategy version, and
@@ -167,7 +167,7 @@ The Admin page continues to use Django's standard password form and enforces
 the existing staff/superuser check after passkey login. Device recovery uses
 another registered credential or established operator identity verification;
 email-only recovery is not introduced. The public currency PWA scope stays
-`/currencyconverter/`. Its service worker cache name is `calculadora-uva-v3`.
+`/currencyconverter/`. Its service worker cache name is `calculadora-uva-v4`. The Valores usados rows are one line each, name on the left and quote on the right, with no quote date or provider name in that block.
 The calculator results card uses the shared theme variables in dark and light.
 
 Dashboard and Telegram `/health` Disk Usage are operator-console diagnostics,

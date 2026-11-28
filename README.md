@@ -1,6 +1,6 @@
 ---
 doc_id: readme
-doc_version: 1.1.54
+doc_version: 1.1.55
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -411,7 +411,7 @@ The calculator keeps the normal site navigation in regular browsers, while
 standalone display mode hides that navigation and uses a single-column,
 touch-sized layout with iOS safe-area padding. The shared version footer stays
 visible in that standalone presentation.
-The calculator shows one themed results card. Cuota mensual is the ARS installment, shown large. Deuda total lists USD oficial and USD blue at the same smaller size, and does not show the debt in ARS. Valores usados lists UVA (Banco Ciudad), USD oficial, and USD blue (dolarapi.com). Each usable quote includes its value and the `America/Buenos_Aires` date of `last_update` as DD/MM/YYYY. A missing row or a quote that is not greater than zero is `no disponible`: the page does not substitute 1 or invent a date, and it still returns HTTP 200. Amounts on this page use es-AR formatting (`$ 863.640,00`, `US$ 86.640,25`). Inputs stay plain numbers. The last amounts are stored in the browser and, when that store is empty, read once from the existing `_cuota__` and `_deuda__` cookies. Calculating still requests `GET ?cuota=&saldo=`. When the three rates are usable, the arithmetic is the same as before: installment times UVA, and debt times UVA divided by the official or blue quote.
+The calculator shows one themed results card. Cuota mensual is the ARS installment, shown large. Deuda total lists USD oficial and USD blue at the same smaller size, and does not show the debt in ARS. Valores usados lists UVA, USD oficial, and USD blue. Each row is one line: the name on the left and the es-AR quote on the right. The quote uses `white-space: nowrap`, so the `$` stays with the number. That block does not show the quote date or the provider name. A missing row or a quote that is not greater than zero is `no disponible`: the page does not substitute 1, and it still returns HTTP 200. Amounts on this page use es-AR formatting (`$ 863.640,00`, `US$ 86.640,25`). Inputs stay plain numbers. The last amounts are stored in the browser and, when that store is empty, read once from the existing `_cuota__` and `_deuda__` cookies. Calculating still requests `GET ?cuota=&saldo=`. When the three rates are usable, the arithmetic is the same as before: installment times UVA, and debt times UVA divided by the official or blue quote. The service worker cache name is `calculadora-uva-v4`.
 
 ```bash
 python -m venv .venv
@@ -679,7 +679,7 @@ The endpoint returns `{"status":"ok"}` when the Django web process is reachable.
 
 The running app version is separate from the `doc_version` headers in this
 repository. The only app-version source is the root `VERSION` file, which
-contains SemVer 3.2.0 core `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
+contains SemVer 3.2.1 core `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
 there was no canonical app version or git tag before that file, the app is
 already in production, and the per-document `doc_version` numbers are not an
 app release sequence.
@@ -687,7 +687,7 @@ app release sequence.
 `1.0.0` is the initial baseline. The MAJOR, MINOR, and PATCH rules below apply
 to behavior changes after that baseline. Introducing `VERSION`, and correcting
 the timestamp so it is only an explicit value, stay on `1.0.0`. The current
-file is `3.2.0`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive.
+file is `3.2.1`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive. `3.2.1` keeps each Valores usados row on one line, with the name on the left and the quote on the right, and removes the quote date and provider name from that block.
 
 Render sets `RENDER_GIT_COMMIT` at build and runtime
 ([default environment variables](https://render.com/docs/environment-variables)).
