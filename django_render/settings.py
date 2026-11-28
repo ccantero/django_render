@@ -60,6 +60,10 @@ PORTFOLIO_STATUS_MAX_SNAPSHOTS = env.int('PORTFOLIO_STATUS_MAX_SNAPSHOTS', defau
 # Dedicated bearer secret for the read-only bot diagnostics API. Keep unset to disable access.
 BOT_DIAGNOSTICS_API_TOKEN = env.str('BOT_DIAGNOSTICS_API_TOKEN', default='')
 
+# Optional Galeno PDF rate-limit identity. Unset keys on REMOTE_ADDR.
+# The only accepted value is CF-Connecting-IP. Any other value is ignored.
+GALENO_CLIENT_IP_HEADER = env.str('GALENO_CLIENT_IP_HEADER', default='').strip()
+
 # Passkeys are opt-in. RP identifiers and origins are public configuration,
 # not secrets; production deployments must set them explicitly before enabling.
 PASSKEYS_ENABLED = env.bool('PASSKEYS_ENABLED', default=False)

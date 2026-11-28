@@ -20,5 +20,17 @@ class UserProfileViewSet(viewsets.ModelViewSet):
     filter_backends = (filters.SearchFilter, )
     search_fields = ('name','email', )
 
+    def get_queryset(self):
+        try:
+            user = self.request.user
+            queryset = models.UserProfile.objects.all()
+            if user.is_authenticated and (user.is_staff or user.is_superuser):
+                return queryset
+            if user.is_authenticated:
+                return queryset.filter(pk=user.pk)
+        except Exception:
+            return models.UserProfile.objects.none()
+        return models.UserProfile.objects.none()
+
 class UserLoginApiView(ObtainAuthToken):
     renderer_classes = api_settings.DEFAULT_RENDERER_CLASSES
