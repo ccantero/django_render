@@ -1,6 +1,6 @@
 ---
 doc_id: design
-doc_version: 1.1.46
+doc_version: 1.1.47
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -23,7 +23,7 @@ version, documentation freshness, contract freshness, and projection freshness
 without manually inspecting repository history.
 
 The deployed app version is the root `VERSION` SemVer. `1.0.0` is the initial
-baseline. The current file is `3.0.0`. `doc_version` in these files is not that version. The shared footer
+baseline. The current file is `3.1.0`. `doc_version` in these files is not that version. The shared footer
 and `GET /version/` show the app version and the short commit. The Buenos
 Aires time is the explicit `DEPLOYED_AT` or `stamp_build` instant, or
 `unknown` when neither was recorded. Schema version, strategy version, and
@@ -40,6 +40,7 @@ log `app_version` are still `unknown` until a later task wires them.
 - Prevent accidental direct DB corrections.
 - Guide users toward the manual correction workflow.
 - Keep all correction requests explicit and auditable.
+- Follow the operating-system color scheme, with dark as the default, and give each surface an explicit text color.
 
 ---
 

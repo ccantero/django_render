@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, override_settings
 SOURCE_ASSETS = (
     "favicon.ico",
     "core/css/master.css",
+    "core/js/navbar.js",
     "core/css/calculator.css",
     "core/css/aboutmestyle.css",
     "core/render-banner.png",

@@ -1,11 +1,34 @@
 ---
 doc_id: workflow-evidence
-doc_version: 1.0.4
+doc_version: 1.0.5
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-15
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
+
+# Workflow evidence — site and PWA look and feel (2026-11-28)
+
+task_mode: STANDARD
+phases_completed: planner, implementer, tester, documentator
+impact: behavior
+planner: problem: shared pages are hard to read because body text is white, several surfaces are fixed light or missing an explicit text color, the navbar cannot collapse, three dashboard pages miss the card rule, about me nests a second document, and the calculator manifest background is white; scope: theme variables with dark default and light override, base language/charset/color-scheme/theme-color and a vanilla navbar toggler, passkey and Galeno surfaces, dashboard card wrapper, about-me document, UVA label wording, manifest colors, VERSION 3.1.0; out of scope: Bootstrap upgrade, new CDN or libraries, migrations, login fields, CSRF, passkey data-*-url hooks, #control-seguro, data-bot-control-* attributes, bot_control.js, PDF output, calculator standalone navbar hiding, binancebot; components: master.css, navbar.js, base.html, passkeys.css, form.css, aboutme.html, UVA form, pwa_manifest, churn/exit-status/operational-kpis templates; contract impact: none; logging impact: none; versioning: VERSION 3.0.0 to 3.1.0, touched doc_version patches, last_verified_at 2026-11-28; schema/DER: none; test strategy: one failing test per new acceptance case, then the full suite; risks: contrast on pages that keep their own light card styles, and real-device light/dark/PWA appearance
+implementation: CSS variables on :root with a prefers-color-scheme light override; base.html lang, charset, color-scheme, theme-color metas, navbar toggler, and navbar.js; no-js keeps the menu visible; passkey login card and settings page set color var(--text) on theme surfaces; Galeno form.css uses the theme variables; three dashboard templates add dashboard-page; about me drops the nested document, Bootstrap 4.0.0, and jQuery; UVA labels are Monto cuota and Monto deuda; manifest background_color #000000 and theme_color #343a40
+tests_created: tests/test_look_and_feel.py covers base shell, master.css variables, passkey colors, Galeno variables, about me, calculator labels, manifest colors, and the three dashboard card pages; tests/test_deploy_version.py expects VERSION 3.1.0; tests/test_static_sources.py expects core/js/navbar.js
+failing_test_proof: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest tests/test_look_and_feel.py tests/test_deploy_version.py::AppVersionSourceTests::test_version_file_is_core_semver tests/test_static_sources.py::StaticSourceLayoutTests::test_project_source_assets_remain_discoverable -q before the fix: 10 failed. About me rendered two html documents, the calculator showed Amount cuota, master.css had no light-scheme variables, the passkey card had no var(--text) color, base.html had no lang=es, the manifest background was #ffffff, VERSION was 3.0.0, and navbar.js was missing. The dashboard card assertion failed because .dashboard-page .card still used #fff and #212529.
+tests_executed: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q: 548 passed, 3 skipped, 0 failed, 55 subtests passed in 66.70s
+pending_issues: manual iPhone check in light mode, dark mode, and the installed calculator PWA = NEEDS_RUNTIME_VERIFICATION; operations console, analytics, and dust pages keep their existing inline light card colors; the calculator template still has its own unscoped theme-color meta; no migration
+docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md, docs/KPI_REGISTRY.md
+docs_updated: README.md 1.1.53, PLAN.md 1.1.36, docs/PROJECT_STATE.md 1.1.57, docs/ARCHITECTURE.md 1.1.36, docs/DESIGN.md 1.1.47, docs/CHANGELOG.md 1.1.71, VERSION 3.1.0; last_verified_at 2026-11-28; DATA_CONTRACT and KPI_REGISTRY reviewed, no update needed
+changelog: updated
+schema_der: not_applicable: no schema, migration, or DER change
+data_contract_sync: not_applicable: docs/DATA_CONTRACT.md reviewed and bot-owned semantics were not changed
+logging_observability: reviewed, no runtime logging change
+kpi_registry_reviewed: yes
+kpi_registry_updated: not-needed
+kpi_registry_sync_checked: not-available
+kpi_registry_notes: reviewed, no update needed; no metric formula, source, status, or operator KPI output changed
+protected_infrastructure: no changes to AGENTS.md or .codex/hooks, .codex/lib, .codex/templates
 
 # Workflow evidence — ASCII DNI full match (2026-11-15)
 

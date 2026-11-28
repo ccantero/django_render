@@ -1,16 +1,17 @@
 .passkey-page,
 .passkey-login-page {
-  --pk-ink: #182531;
-  --pk-muted: #586a78;
-  --pk-border: #dce5ea;
-  --pk-surface: #f7fafb;
+  --pk-ink: var(--text);
+  --pk-muted: var(--muted);
+  --pk-border: var(--border);
+  --pk-surface: var(--surface);
   --pk-accent: #1459a6;
   --pk-accent-hover: #10477f;
   --pk-danger: #a33737;
 }
 
 .passkey-page {
-  color: var(--pk-ink);
+  color: var(--text);
+  background-color: var(--bg);
   padding: 1.25rem 1rem 3rem;
 }
 
@@ -51,14 +52,15 @@
   margin-top: 1rem;
   border: 1px solid var(--pk-border);
   border-radius: .75rem;
-  background: #fff;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .passkey-recovery summary,
 .passkey-help summary {
   min-height: 44px;
   padding: .75rem 1rem;
-  color: var(--pk-accent);
+  color: var(--link);
   font-weight: 600;
   cursor: pointer;
 }
@@ -76,7 +78,8 @@
   padding: 1.25rem;
   border: 1px solid var(--pk-border);
   border-radius: 1rem;
-  background: #fff;
+  background: var(--surface);
+  color: var(--text);
   box-shadow: 0 5px 18px rgba(24, 37, 49, .045);
 }
 
@@ -204,7 +207,8 @@
   padding: .9rem;
   border: 1px solid #ead4d4;
   border-radius: .65rem;
-  background: #fffafa;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .passkey-revoke-panel p,
@@ -223,7 +227,7 @@
 .passkey-page label {
   display: block;
   margin: 0;
-  color: var(--pk-ink);
+  color: var(--text);
   font-size: .95rem;
   font-weight: 600;
 }
@@ -234,10 +238,10 @@
   width: 100%;
   min-height: 48px;
   padding: .7rem .8rem;
-  border: 1px solid #9eacb6;
+  border: 1px solid var(--border);
   border-radius: .55rem;
-  background: #fff;
-  color: var(--pk-ink);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 16px;
 }
@@ -359,7 +363,7 @@
 .passkey-status {
   min-height: 1.5rem;
   margin: .3rem 0 0;
-  color: #314b5c;
+  color: var(--text);
   font-size: .95rem;
   font-weight: 600;
   line-height: 1.45;
@@ -379,12 +383,14 @@
   padding: 1.25rem;
   border: 1px solid var(--pk-border);
   border-radius: 1rem;
-  background: #fff;
+  background: var(--surface);
+  color: var(--text);
   box-shadow: 0 8px 24px rgba(24, 37, 49, .06);
 }
 
 .passkey-login-card h1 {
   margin: 0 0 .45rem;
+  color: var(--text);
   font-size: 1.8rem;
   font-weight: 700;
 }
@@ -402,6 +408,7 @@
 .passkey-login-card label {
   display: block;
   margin-bottom: .4rem;
+  color: var(--text);
   font-weight: 600;
 }
 

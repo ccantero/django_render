@@ -1,9 +1,9 @@
 .prescriptions-page {
-  --ink: #1a2a4a;
-  --muted: #5a6a86;
-  --line: #c5d0e4;
-  --paper: #f3f6fb;
-  --panel: #ffffff;
+  --ink: var(--text);
+  --muted: var(--muted);
+  --line: var(--border);
+  --paper: var(--bg);
+  --panel: var(--surface);
   --accent: #2a4f8f;
   --accent-hover: #1e3b6e;
   --danger: #9b2c2c;
@@ -15,10 +15,8 @@
   margin: 0;
   min-height: 100vh;
   font-family: var(--font);
-  color: var(--ink);
-  background:
-    radial-gradient(circle at 12% 8%, rgba(42, 79, 143, 0.12), transparent 40%),
-    linear-gradient(160deg, #e8eef8 0%, var(--paper) 45%, #dde6f4 100%);
+  color: var(--text);
+  background: var(--bg);
 }
 
 .prescriptions-page *,
@@ -42,7 +40,7 @@
   font-size: 0.8rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 700;
 }
 
@@ -65,7 +63,7 @@
 }
 
 .prescriptions-page .lede a {
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
   text-decoration: none;
 }
@@ -149,8 +147,8 @@
 .prescriptions-page .field textarea {
   width: 100%;
   border: 1px solid var(--line);
-  background: #fbfcff;
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--text);
   padding: 0.65rem 0.75rem;
   font: inherit;
   border-radius: 0;
