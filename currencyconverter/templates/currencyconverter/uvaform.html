@@ -35,33 +35,15 @@
     <div class="calculator-rates-title">Valores usados</div>
     <div class="calculator-rate" data-rate="ARS_UVA">
       <span class="calculator-rate-name">UVA</span>
-      {% if uva_rate.available %}
-        <strong class="calculator-rate-value">{{ uva_rate.value }}</strong>
-        <span class="calculator-rate-date">{{ uva_rate.date }}</span>
-        <span class="calculator-rate-source">{{ uva_rate.source }}</span>
-      {% else %}
-        <strong class="calculator-rate-value">no disponible</strong>
-      {% endif %}
+      <strong class="calculator-rate-value">{{ uva_rate.value }}</strong>
     </div>
     <div class="calculator-rate" data-rate="USD_OFFICIAL">
       <span class="calculator-rate-name">USD oficial</span>
-      {% if official_rate.available %}
-        <strong class="calculator-rate-value">{{ official_rate.value }}</strong>
-        <span class="calculator-rate-date">{{ official_rate.date }}</span>
-        <span class="calculator-rate-source">{{ official_rate.source }}</span>
-      {% else %}
-        <strong class="calculator-rate-value">no disponible</strong>
-      {% endif %}
+      <strong class="calculator-rate-value">{{ official_rate.value }}</strong>
     </div>
     <div class="calculator-rate" data-rate="USD_BLUE">
       <span class="calculator-rate-name">USD blue</span>
-      {% if blue_rate.available %}
-        <strong class="calculator-rate-value">{{ blue_rate.value }}</strong>
-        <span class="calculator-rate-date">{{ blue_rate.date }}</span>
-        <span class="calculator-rate-source">{{ blue_rate.source }}</span>
-      {% else %}
-        <strong class="calculator-rate-value">no disponible</strong>
-      {% endif %}
+      <strong class="calculator-rate-value">{{ blue_rate.value }}</strong>
     </div>
   </div>
   <section class="calculator-results-card">

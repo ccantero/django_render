@@ -1,11 +1,9 @@
 from django.shortcuts import render
 from django.http import HttpResponse, JsonResponse
 from django.template.defaultfilters import floatformat
-from django.utils import timezone
 from django.views import generic
 
 from currencyconverter.models import Currency,ExchangeRate
-from django_render.version import BUENOS_AIRES
 from currencyconverter.forms import UVAForm
 from currencyconverter.serializers import CurrencySerializer,ExchangeRateSerializer, CurrencyDetailSerializer
 
@@ -41,7 +39,7 @@ def pwa_manifest(request):
 
 
 def pwa_service_worker(request):
-    script = """const CACHE = 'calculadora-uva-v3';
+    script = """const CACHE = 'calculadora-uva-v4';
 const PUBLIC_PAGES = [
   '/currencyconverter/calculadora_uva/',
   '/currencyconverter/exchangerates/'
@@ -90,11 +88,6 @@ self.addEventListener('fetch', event => {
     return HttpResponse(script, content_type="application/javascript")
 
 UNAVAILABLE = "no disponible"
-RATE_SOURCES = {
-    "ARS_UVA": "Banco Ciudad",
-    "USD_OFFICIAL": "dolarapi.com",
-    "USD_BLUE": "dolarapi.com",
-}
 
 
 def _load_rate(key):
@@ -149,23 +142,13 @@ def _format_usd(value):
     return f"US$ {number}"
 
 
-def _buenos_aires_date(value):
-    if value is None:
-        return ""
-    if timezone.is_naive(value):
-        value = timezone.make_aware(value, timezone.utc)
-    return value.astimezone(BUENOS_AIRES).strftime("%d/%m/%Y")
-
-
-def _rate_presentation(rate, source):
+def _rate_presentation(rate):
     quote = _usable_quote(rate)
     if quote is None:
-        return {"available": False, "value": UNAVAILABLE, "date": "", "source": ""}
+        return {"available": False, "value": UNAVAILABLE}
     return {
         "available": True,
         "value": _format_ars(quote),
-        "date": _buenos_aires_date(rate.last_update),
-        "source": source,
     }
 
 
@@ -221,11 +204,9 @@ class UVAFormView(generic.FormView):
             context["debt_blue_display"] = UNAVAILABLE
         else:
             context["debt_blue_display"] = _format_usd(saldo * uva / blue)
-        context["uva_rate"] = _rate_presentation(uva_rate, RATE_SOURCES["ARS_UVA"])
-        context["official_rate"] = _rate_presentation(
-            official_rate, RATE_SOURCES["USD_OFFICIAL"]
-        )
-        context["blue_rate"] = _rate_presentation(blue_rate, RATE_SOURCES["USD_BLUE"])
+        context["uva_rate"] = _rate_presentation(uva_rate)
+        context["official_rate"] = _rate_presentation(official_rate)
+        context["blue_rate"] = _rate_presentation(blue_rate)
         return context
 
 from rest_framework.renderers import TemplateHTMLRenderer, JSONRenderer

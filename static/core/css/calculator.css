@@ -54,11 +54,6 @@
   line-height: 1.4;
 }
 
-.calculator-page .calculator-rate-date,
-.calculator-page .calculator-rate-source {
-  color: var(--muted);
-}
-
 .calculator-page .calculator-rates-title {
   margin-bottom: 0.5rem;
   font-size: 0.8rem;
@@ -70,8 +65,17 @@
 .calculator-page .calculator-rate {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 1rem;
-  line-height: 1.6;
+  margin: 0.35rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.calculator-page .calculator-rate-value {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 @media (max-width: 767.98px) {
