@@ -18,7 +18,7 @@ def pwa_manifest(request):
         "start_url": "/currencyconverter/calculadora_uva/",
         "scope": "/currencyconverter/",
         "display": "standalone",
-        "background_color": "#ffffff",
+        "background_color": "#000000",
         "theme_color": "#343a40",
         "icons": [
             {

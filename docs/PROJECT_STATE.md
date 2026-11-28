@@ -1,6 +1,6 @@
 ---
 doc_id: project-state
-doc_version: 1.1.56
+doc_version: 1.1.57
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -97,7 +97,7 @@ The results panel also shows the current official USD and UVA values used by
 the calculator.
 
 The deployed app version is SemVer in the root `VERSION` file. `1.0.0` is the
-initial baseline and `3.0.0` is the current release. `1.1.0` added the pause/resume request flow; `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes. `2.2.0` adds the public Galeno Terapias Ambulatorias prescription PDF form. `2.2.1` corrects Galeno PDF field alignment, measured text fitting, periodo slot rendering, and form validation for month/capacity errors. `2.2.2` fills periodo day blanks from month boundaries (first/last calendar day) with centered day/month/year slots. `2.2.3` adds a shared navbar link **Prescripciones médicas** to `/terapias-ambulatorias/`. `2.2.4` makes the prescription form extend the shared `base.html` layout so that navigation remains on the form page. `2.3.0` adds the public Escolaridad Especial prescription PDF form and a shared **Prescripciones Galeno** hub at `/prescripciones-galeno/` that chooses between Terapias and Escolaridad. `3.0.0` requires staff or superuser for bot pause, resume, and status, denies anonymous access to `/api/profiles/`, and limits public Galeno PDF posts. Those release
+initial baseline and `3.1.0` is the current release. `1.1.0` added the pause/resume request flow; `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes. `2.2.0` adds the public Galeno Terapias Ambulatorias prescription PDF form. `2.2.1` corrects Galeno PDF field alignment, measured text fitting, periodo slot rendering, and form validation for month/capacity errors. `2.2.2` fills periodo day blanks from month boundaries (first/last calendar day) with centered day/month/year slots. `2.2.3` adds a shared navbar link **Prescripciones médicas** to `/terapias-ambulatorias/`. `2.2.4` makes the prescription form extend the shared `base.html` layout so that navigation remains on the form page. `2.3.0` adds the public Escolaridad Especial prescription PDF form and a shared **Prescripciones Galeno** hub at `/prescripciones-galeno/` that chooses between Terapias and Escolaridad. `3.0.0` requires staff or superuser for bot pause, resume, and status, denies anonymous access to `/api/profiles/`, and limits public Galeno PDF posts. `3.1.0` follows the operating-system color scheme, with dark as the default, on the shared layout, passkey surfaces, Galeno forms, and the calculator manifest. Those release
 numbers are not the per-document `doc_version`. The shared base footer and `GET /version/` show that version
 and a 7-character `RENDER_GIT_COMMIT` build suffix or `dev`. A Buenos Aires
 clock time is included only when `DEPLOYED_AT` or `python manage.py stamp_build`

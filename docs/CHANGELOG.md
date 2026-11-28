@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.70
+doc_version: 1.1.71
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -8,6 +8,34 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-11-28 - Follow the OS color scheme, dark by default
+
+Type: behavior
+Runtime version: 3.1.0
+Schema version: unknown
+Docs affected:
+- README.md
+- PLAN.md
+- docs/PROJECT_STATE.md
+- docs/ARCHITECTURE.md
+- docs/DESIGN.md
+- docs/CHANGELOG.md
+
+Summary:
+- Shared pages use theme variables for background, surface, text, muted text, border, link, and navbar. Dark values are the default. A `prefers-color-scheme: light` block overrides them. `base.html` sets `lang="es"`, a leading charset, `color-scheme`, and one `theme-color` meta per scheme.
+- The navbar has a Bootstrap 4 toggler. `static/core/js/navbar.js` opens and closes it. With JavaScript unavailable, the `no-js` class keeps the menu visible. The Bootstrap 4.3.1 script tag is unchanged.
+- Passkey login and settings text uses the theme text color on a theme surface. Galeno forms use the same variables. Churn, Exit Status, and Operational KPIs use the shared `dashboard-page` card rule. About me no longer nests a second document or Bootstrap 4.0.0. Calculadora UVA labels are Monto cuota and Monto deuda. The calculator manifest background is `#000000` and its theme color is `#343a40`.
+- App `VERSION` is `3.1.0`.
+
+Operator impact:
+- The site follows the operating-system appearance and stays dark when the system has no light preference.
+- The operations console, analytics, and dust pages keep their existing light card colors, which set an explicit dark text color. PDF output, login fields, passkey hooks, and bot-control markup are unchanged.
+- An iPhone check in light mode, dark mode, and the installed calculator PWA is NEEDS_RUNTIME_VERIFICATION.
+
+Validation:
+- Focused look-and-feel tests, then the full pytest suite.
+- KPI registry reviewed; no update needed.
 
 ## 2026-11-28 - Limit profile reads and optional Galeno client address
 

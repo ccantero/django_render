@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_version: 1.1.35
+doc_version: 1.1.36
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -130,6 +130,11 @@ single-column touch interface. The shared `.app-version` footer stays visible
 in that mode.
 The results area displays the official USD and UVA quotes used by the current
 calculation.
+Shared pages take their background, surface, text, muted text, border, link,
+and navbar colors from theme variables. Dark is the default, and
+`prefers-color-scheme: light` supplies the light values. The calculator
+manifest background is the dark page background (`#000000`) and its theme
+color is the dark navbar (`#343a40`). Standalone mode still hides `#navbar`.
 
 The service worker is network-first. Navigations and `/version/` are fetched
 with `cache: 'no-store'`, and the worker script itself is not stored in the
