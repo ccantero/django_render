@@ -1,11 +1,34 @@
 ---
 doc_id: workflow-evidence
-doc_version: 1.0.5
+doc_version: 1.0.6
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
 source_repo: django_render
 ---
+
+# Workflow evidence — UVA calculator clarity and blue quote (2026-11-28)
+
+task_mode: STANDARD
+phases_completed: planner, implementer, tester, documentator
+impact: behavior
+planner: problem: the public UVA calculator mixes the installment and the debt, omits the blue quote date and source, formats amounts in en-US, and treats a missing rate as 1; scope: labels, one themed results card, es-AR display, Valores usados for UVA/oficial/blue, localStorage with cookie fallback, fail-safe for missing or non-positive quotes, scoped theme-color metas, service worker cache v3, VERSION 3.2.0; out of scope: formula changes when rates are usable, rate updaters, migrations, dependencies, global locale, debt in ARS, DATA_CONTRACT, binancebot, merge and deploy; components: UVA form, UVAFormView, uvaform.html, exchangerate_list.html theme-color, calculator.css, master.js, calculator tests, VERSION; contract impact: none; logging impact: none; versioning: VERSION 3.1.0 to 3.2.0, touched doc_version patches, last_verified_at 2026-11-28; schema/DER: none; test strategy: one failing test per listed case, then the full suite; risks: display rounding must follow the existing floatformat result, and a real-device light/dark/PWA check is not run here
+implementation: usable quotes stay cuota*UVA and saldo*UVA/quote; a missing row or a quote that is not greater than zero renders no disponible and is not used as 1; one results card; es-AR $ and US$ display; Valores usados adds blue, Buenos Aires DD/MM/YYYY, and Banco Ciudad or dolarapi.com; localStorage key calculadora_uva_amounts with one cookie fallback; scoped theme-color metas; cache calculadora-uva-v3
+tests_created: currencyconverter/tests.py covers formulas and es-AR HTML, blue/dates/sources, missing blue, blue quote 0 and negative, missing official, missing UVA, non-positive official and UVA, no invented date, no alert-success, inputmode, scoped theme-color, service worker v3, and localStorage plus cookie GET; tests/test_look_and_feel.py expects Monto cuota (UVA) and Monto deuda (UVA); tests/test_deploy_version.py expects VERSION 3.2.0 and calculadora-uva-v3
+failing_test_proof: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest currencyconverter/tests.py::PublicTestViews tests/test_look_and_feel.py::AboutAndCalculatorTests::test_calculator_form_shows_spanish_amount_labels tests/test_deploy_version.py::AppVersionSourceTests::test_version_file_is_core_semver tests/test_deploy_version.py::DeployVersionHttpTests::test_service_worker_refreshes_navigation_html_and_skips_version -q before the fix: 20 failed, 16 passed. Failures were the old labels, en-US amounts, alert-success, missing blue/date/source, unscoped theme-color, cache v2, VERSION 3.1.0, absent localStorage helpers, and ZeroDivisionError at currencyconverter/views.py for a zero official or blue quote.
+tests_executed: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q: 560 passed, 3 skipped, 0 failed, 61 subtests passed in 71.07s
+pending_issues: iPhone visual check in light mode, dark mode, and the installed calculator PWA = NEEDS_RUNTIME_VERIFICATION; production rate values were not read; CI and Codex review were not run; no migration
+docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md, docs/KPI_REGISTRY.md
+docs_updated: README.md 1.1.54, PLAN.md 1.1.37, docs/PROJECT_STATE.md 1.1.58, docs/ARCHITECTURE.md 1.1.37, docs/DESIGN.md 1.1.48, docs/CHANGELOG.md 1.1.72, VERSION 3.2.0; last_verified_at 2026-11-28; DATA_CONTRACT and KPI_REGISTRY reviewed, no update needed
+changelog: updated
+schema_der: not_applicable: no schema, migration, or DER change
+data_contract_sync: not_applicable: docs/DATA_CONTRACT.md reviewed and bot-owned semantics were not changed
+logging_observability: reviewed, no runtime logging change
+kpi_registry_reviewed: yes
+kpi_registry_updated: not-needed
+kpi_registry_sync_checked: not-available
+kpi_registry_notes: reviewed, no update needed; no metric formula, source, status, or operator KPI output changed
+protected_infrastructure: no changes to AGENTS.md or .codex/hooks, .codex/lib, .codex/templates
 
 # Workflow evidence — site and PWA look and feel (2026-11-28)
 

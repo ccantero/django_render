@@ -36,7 +36,7 @@ class AppVersionSourceTests(SimpleTestCase):
         text = version_path.read_text(encoding="utf-8").strip()
 
         self.assertTrue(is_core_semver(text), text)
-        self.assertEqual(text, "3.1.0")
+        self.assertEqual(text, "3.2.0")
         self.assertNotIn("+", text)
         self.assertNotIn("-", text)
         self.assertEqual(read_app_version(version_path), text)
@@ -304,7 +304,8 @@ class DeployVersionHttpTests(TestCase):
         script = response.content.decode()
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("calculadora-uva-v2", script)
+        self.assertIn("calculadora-uva-v3", script)
+        self.assertNotIn("calculadora-uva-v2", script)
         self.assertIn("cache: 'no-store'", script)
         self.assertIn("/version/", script)
         self.assertIn("service-worker.js", script)

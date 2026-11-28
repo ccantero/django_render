@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_version: 1.1.36
+doc_version: 1.1.37
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-11-28
@@ -128,17 +128,18 @@ page-scoped responsive CSS: ordinary browsers retain the shared navigation;
 standalone display mode hides it and presents the calculator as a padded,
 single-column touch interface. The shared `.app-version` footer stays visible
 in that mode.
-The results area displays the official USD and UVA quotes used by the current
-calculation.
+The results area is one card themed with the shared CSS variables. Cuota mensual shows the ARS installment. Deuda total shows USD oficial and USD blue and does not show an ARS debt. Valores usados lists UVA from Banco Ciudad, and USD oficial and USD blue from dolarapi.com. Each usable quote includes its es-AR value and the `America/Buenos_Aires` calendar date of `last_update`. A missing row or a quote that is not greater than zero is `no disponible`. The page does not substitute 1, does not divide by zero, and still returns HTTP 200. With all three quotes usable, installment ARS is cuota times UVA, and each USD debt is saldo times UVA divided by that quote.
 Shared pages take their background, surface, text, muted text, border, link,
 and navbar colors from theme variables. Dark is the default, and
 `prefers-color-scheme: light` supplies the light values. The calculator
 manifest background is the dark page background (`#000000`) and its theme
-color is the dark navbar (`#343a40`). Standalone mode still hides `#navbar`.
+color is the dark navbar (`#343a40`). The calculator and exchange-rate pages
+add the same dark and light `theme-color` metas with `prefers-color-scheme`
+media, and they do not add an unscoped `theme-color` meta. Standalone mode still hides `#navbar`.
 
 The service worker is network-first. Navigations and `/version/` are fetched
 with `cache: 'no-store'`, and the worker script itself is not stored in the
-Cache API. Activate deletes caches other than `calculadora-uva-v2`. Offline
+Cache API. Activate deletes caches other than `calculadora-uva-v3`. Offline
 fallback can still show the last calculator HTML, whose footer is the version
 captured with that response. A controlled page also refreshes the footer from
 `/version/`, which is not cached.
