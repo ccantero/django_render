@@ -17,9 +17,6 @@ Schema version: unknown
 Docs affected:
 - AGENTS.md
 - .codex/hooks/README.md
-- README.md
-- PLAN.md
-- docs/PROJECT_STATE.md
 - docs/CHANGELOG.md
 
 Summary:
@@ -27,7 +24,6 @@ Summary:
 - The hook installer marker names django_render. A copy that still has the previous managed marker is updated in place.
 - Protected-path checks now list only paths that exist: `AGENTS.md`, `.codex/hooks/`, and `.codex/lib/`. The evidence template is `.codex/hooks/workflow-evidence.template.md`.
 - Self-check covers a docs-only path, `core/trading_models.py`, and `dashboard/`, and keeps scenario evidence inside the temporary repo when `CODEX_WORKFLOW_EVIDENCE` is set.
-- The legacy sub-agent archive `.codex/legacy/subagents/` was removed.
 - `VERSION` stays 3.2.1. `docs/DATA_CONTRACT.md` and `docs/KPI_REGISTRY.md` were reviewed and not edited.
 
 Operator impact:

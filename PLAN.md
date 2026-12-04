@@ -1,9 +1,9 @@
 ---
 doc_id: project-plan
-doc_version: 1.1.39
+doc_version: 1.1.38
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
 
@@ -13,7 +13,7 @@ source_repo: django_render
 
 Maintain a Django dashboard that observes and operates around Binance bot database state while preserving the hard boundary that trading logic and bot-owned accounting mutations remain outside this project.
 
-Current governance goal: enforce the non-optional Codex workflow of planner, implementer, tester, and documentator for all future tasks. The legacy sub-agent archive `.codex/legacy/subagents/` was removed. Active workflow files are `AGENTS.md`, `.codex/hooks/`, `.codex/lib/`, and `.codex/skills/`.
+Current governance goal: enforce the non-optional Codex workflow of planner, implementer, tester, and documentator for all future tasks.
 
 Current documentation goal: keep the inventory mismatch runbook visible from
 the Django docs while preserving the bot-owned remediation boundary and keeping

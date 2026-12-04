@@ -1,9 +1,9 @@
 ---
 doc_id: readme
-doc_version: 1.1.56
+doc_version: 1.1.55
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-11-28
 source_repo: django_render
 ---
 
@@ -772,12 +772,9 @@ development quality system:
 
 ```text
 AGENTS.md
-.codex/hooks/
-.codex/lib/
 .codex/skills/
+.codex/subagents/
 ```
-
-The legacy sub-agent archive `.codex/legacy/subagents/` was removed.
 
 ## Documentation Governance
 
@@ -918,6 +915,5 @@ This repository uses a mandatory Codex governance workflow.
 
 Read:
 - AGENTS.md
-- .codex/hooks/
-- .codex/lib/
 - .codex/skills/
+- .codex/subagents/
