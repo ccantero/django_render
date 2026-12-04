@@ -1,13 +1,40 @@
 ---
 doc_id: changelog
-doc_version: 1.1.73
+doc_version: 1.1.74
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-04 - Retarget workflow hooks to django_render
+
+Type: operations
+Runtime version: unknown
+Schema version: unknown
+Docs affected:
+- AGENTS.md
+- .codex/hooks/README.md
+- docs/CHANGELOG.md
+
+Summary:
+- Workflow classification uses this repository's Django packages (`core/`, `currencyconverter/`, `dashboard/`, `investments/`, `prescriptions/`, `profile/`) and the `django_render/` project package, plus `docs/DATA_CONTRACT.md` and `docs/KPI_REGISTRY.md`. `investments/` has `apps.py` and is not in `INSTALLED_APPS`.
+- The hook installer marker names django_render. A copy that still has the previous managed marker is updated in place.
+- Protected-path checks now list only paths that exist: `AGENTS.md`, `.codex/hooks/`, and `.codex/lib/`. The evidence template is `.codex/hooks/workflow-evidence.template.md`.
+- Self-check covers a docs-only path, `core/trading_models.py`, and `dashboard/`, and keeps scenario evidence inside the temporary repo when `CODEX_WORKFLOW_EVIDENCE` is set.
+- `VERSION` stays 3.2.1. `docs/DATA_CONTRACT.md` and `docs/KPI_REGISTRY.md` were reviewed and not edited.
+
+Operator impact:
+- A change under those Django paths requires the hook's behavior, contract, and KPI evidence gates. A docs-only path is not treated as a bot trading change.
+- The default workflow evidence file `.codex/workflow-evidence.md` is local and untracked. Copy `.codex/hooks/workflow-evidence.template.md` or set `CODEX_WORKFLOW_EVIDENCE`.
+
+Validation:
+- Baseline `bash .codex/hooks/self-check.sh`: exit 0 with `CODEX_WORKFLOW_EVIDENCE` unset; exit 1 when it pointed at a complete evidence file (`pre-commit unexpectedly accepted high-risk behavior without workflow evidence`).
+- After the change, the same command exited 0 in both cases and printed the docs-only, `core/trading_models.py`, and `dashboard/` lines.
+- `DJANGO_SKIP_ENV_FILE=1 python -m pytest -q`: 561 passed, 0 failed, 3 skipped, 61 subtests passed.
+- Staged `bash .codex/hooks/docs-sync.sh staged` and `bash .codex/hooks/pre-commit.sh` passed. Workflow evidence stayed in an untracked temp file.
 
 ## 2026-11-28 - Keep Valores usados on one line
 

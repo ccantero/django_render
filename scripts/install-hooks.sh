@@ -12,7 +12,10 @@ hook_dir="${repo_root}/.git/hooks"
 target="${hook_dir}/pre-commit"
 source_hook="${repo_root}/.codex/hooks/pre-commit.sh"
 relative_source="../../.codex/hooks/pre-commit.sh"
-managed_marker="# Managed by binanceBot Codex workflow hooks"
+managed_marker="# Managed by django_render Codex workflow hooks"
+# An already-installed copy may still carry the previous marker. Recognize it
+# so the installer updates that file instead of refusing it or writing a second hook.
+legacy_managed_marker="# Managed by binanceBot Codex workflow hooks"
 
 info() {
   printf 'INFO: %s\n' "$*"
@@ -34,7 +37,10 @@ fi
 mkdir -p "${hook_dir}"
 
 is_managed_file() {
-  [[ -f "${target}" ]] && head -n 3 "${target}" | grep -qx "${managed_marker}"
+  [[ -f "${target}" ]] || return 1
+  head -n 3 "${target}" | grep -qx "${managed_marker}" && return 0
+  head -n 3 "${target}" | grep -qx "${legacy_managed_marker}" && return 0
+  return 1
 }
 
 if [[ -e "${target}" || -L "${target}" ]]; then
