@@ -1,9 +1,9 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.65
+doc_version: 1.0.66
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-10-27
+last_verified_at: 2026-12-04
 source_repo: binanceBot
 ---
 
@@ -2406,21 +2406,9 @@ These metrics are read-only operational analytics, not audited accounting:
 
 ---
 
-## 16. Minimal Codex Prompt For Dashboard Work
+## 16. Dashboard Work Guidance
 
-Use this when asking Codex to work on the dashboard:
-
-```text
-Read DATA_CONTRACT.md first.
-The dashboard and bot are separate projects and only share the database.
-Do not infer trading semantics from column names alone.
-Use position_lots as accounting source of truth.
-Use portfolio only as projection/read layer.
-Do not implement trading logic in the dashboard.
-Prefer managed=False Django models for existing bot tables.
-Before coding, inspect current project structure and actual DB schema.
-Keep changes small, safe and reviewable.
-```
+Follow AGENTS.md.
 
 ---
 

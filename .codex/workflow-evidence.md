@@ -1,11 +1,36 @@
 ---
 doc_id: workflow-evidence
-doc_version: 1.0.7
+doc_version: 1.0.8
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
+
+# Workflow evidence — deduplicate agent docs (2026-12-04)
+
+task_mode: STANDARD
+phases_completed: planner, implementer, tester, documentator
+impact: docs_only
+planner: problem: agent docs repeat AGENTS.md and DATA_CONTRACT rules; scope: remove inactive legacy subagent prompts, shrink the four skills to pointers plus observability rules that exist only there, replace README Critical Rules and ARCHITECTURE Source of Truth Rules with DATA_CONTRACT pointers, replace DATA_CONTRACT section 16 with Follow AGENTS.md, bump touched doc_version and last_verified_at; out of scope: AGENTS.md, .codex/hooks, .codex/lib, .gitignore, CHANGELOG, PLAN history, IMPLEMENTATION_WORK, security audit, KPI rows, application code, binancebot, merge, deploy; components: README, ARCHITECTURE, DATA_CONTRACT section 16, four skills, legacy subagent README; contract impact: prompt text only, no bot-owned table semantics; logging impact: none; versioning: README 1.1.56, ARCHITECTURE 1.1.39, DATA_CONTRACT 1.0.66, evidence 1.0.8, last_verified_at 2026-12-04, VERSION stays 3.2.1; schema/DER: none; test strategy: full pytest because no behavior change and no new test; risks: a hook or AGENTS.md sentence still describes the removed archive and was left unchanged
+implementation: application behavior did not change and no new behavior test was created; legacy prompt files removed and README says the archive was removed as inactive; skills point at AGENTS.md; observability_governance.md keeps the KPI review checklist and DASHBOARD_KPI_REGISTRY rules
+tests_created: no new behavior test because application behavior did not change
+failing_test_proof: application behavior did not change; no failing behavior test was created
+tests_executed: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q: 561 passed, 3 skipped, 0 failed, 61 subtests passed in 68.42s
+pending_issues: paired ccantero/binancebot DATA_CONTRACT.md was not updated; AGENTS.md and .codex/hooks/README.md still describe the legacy archive and were not edited; live database was not used; disposable PostgreSQL harness was not run; CI not yet observed
+docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md, docs/KPI_REGISTRY.md, docs/db not applicable
+docs_updated: README.md 1.1.56, docs/ARCHITECTURE.md 1.1.39, docs/DATA_CONTRACT.md 1.0.66, .codex/skills/planning.md, .codex/skills/tdd.md, .codex/skills/documentation.md, .codex/skills/observability_governance.md, .codex/legacy/subagents/README.md, .codex/workflow-evidence.md 1.0.8; last_verified_at 2026-12-04; PLAN, PROJECT_STATE, DESIGN, CHANGELOG, and KPI_REGISTRY reviewed, no update
+changelog: not_applicable: task brief forbids rewriting docs/CHANGELOG.md; section 16 prompt replacement does not change bot-owned table semantics, operator behavior, or schema
+schema_der: not_applicable: no schema, migration, or DER change
+data_contract_sync: follow_up: paired ccantero/binancebot DATA_CONTRACT.md was not updated because this task must not touch that repository; only section 16 prompt text changed and bot-owned table semantics did not
+logging_observability: reviewed, no runtime logging change
+kpi_registry_reviewed: yes
+kpi_registry_updated: not-needed
+kpi_registry_sync_checked: not-available
+kpi_registry_notes: reviewed, no update needed; no KPI row, formula, source, status, or operator output changed
+protected_infrastructure: no changes to AGENTS.md or .codex/hooks, .codex/lib, .codex/templates
+governance_validation: bash .codex/hooks/docs-sync.sh staged passed with 1 warning that DASHBOARD_DATA_CONTRACT is not set; bash .codex/hooks/pre-commit.sh passed with 0 warnings; bash .codex/hooks/self-check.sh passed
+final_report: planner recorded above; no behavior test; docs-only dedup; full suite 561 passed, 3 skipped, 0 failed, 61 subtests passed; CHANGELOG deferred by the task brief; logging unchanged; schema and DER unchanged; pending paired contract copy, untouched archive sentences, live database, disposable PostgreSQL, and CI
 
 # Workflow evidence — Valores usados single line (2026-11-28)
 

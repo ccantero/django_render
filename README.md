@@ -1,9 +1,9 @@
 ---
 doc_id: readme
-doc_version: 1.1.55
+doc_version: 1.1.56
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
 
@@ -76,26 +76,7 @@ The dashboard and bot are separate projects and share only the database.
 
 ## Critical Rules
 
-- `position_lots` is the accounting source of truth.
-- `portfolio` is a projection/read layer.
-- Performance KPIs are operational visibility, not audited accounting statements.
-- Operational Trading KPIs v2 are operational analytics, not audited accounting statements; identifiable manual/accounting-only corrections are excluded from trading-quality metrics.
-- Planned trapped-capital, holding-efficiency, and dry-run exit diagnostics should consume bot-produced or shared-contract analytics outputs instead of reconstructing accounting truth in Django.
-- Normalized fee totals use `bot.trade_operations.fee_amount_in_quote` for FILLED USDT-quote operations; fees that cannot be normalized to USDT are excluded.
-- PnL by day uses linked trade operation timestamps (`executed_at` then `created_at`), not a timestamp on `lot_closures`.
-- SELL coverage must never be inferred from `portfolio`.
-- Position exit status must be observational only: use `position_lots` for open inventory, `portfolio` only for display values, and persisted SELL diagnostics only for explanations.
-- Position exit status distinguishes strategy holds, dust/min-filter blockers, drift, metadata issues, read-only mode, and anomalous diagnostics; known reasons must render an interpretation and suggested next step rather than “Unknown.”
-- BUY cooldown visibility reads only latest `bot.bot_healthcheck.details`; supported cooldown reasons are `loss_reentry_cooldown_active`, `take_profit_reentry_cooldown_active`, and `sell_reentry_cooldown_active`.
-- The dashboard must not directly update:
-  - `bot.position_lots`
-  - `bot.trade_operations`
-  - `bot.trade_fills`
-  - `bot.lot_closures`
-  - `bot.portfolio`
-- The dashboard may create `PENDING` rows in `bot.manual_corrections` only through the explicit review workflow.
-- The bot-side CLI/service applies or rejects corrections.
-- The dashboard may hide/disable obvious duplicate correction clicks for detections with linked `PENDING` or `APPLIED` corrections, but bot-side duplicate validation remains authoritative.
+Accounting source of truth, projection rules, fee and PnL grouping, SELL coverage, exit status, BUY cooldown visibility, and manual-correction write boundaries are defined in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md). Read that contract before changing dashboard models or queries.
 
 ## Read-only Bot Diagnostics API (PoC)
 
