@@ -3,10 +3,10 @@
 is_protected_workflow_file() {
   local file="$1"
   case "${file}" in
-    AGENTS.md|.codex/README.md|.codex/workflow-evidence.template.md)
+    AGENTS.md)
       return 0
       ;;
-    .codex/hooks/*|.codex/lib/*|.codex/templates/*)
+    .codex/hooks/*|.codex/lib/*)
       return 0
       ;;
     *)

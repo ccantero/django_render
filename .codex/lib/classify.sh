@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 
+# Packages with apps.py in this repo, plus the django_render project package.
+# investments is on disk but is not listed in INSTALLED_APPS.
+django_code_paths='^(core|currencyconverter|dashboard|django_render|investments|prescriptions|profile)/'
+
 app_behavior_changes_exist() {
   local mode="${1:-all}"
-  has_changed_path_matching "${mode}" '(^manage\.py$|^config/|^apps/|(^|.*/)(models|views|serializers|urls|settings|admin|forms|tasks)\.py$|(^|.*/)management/commands/|^templates/|^static/|^src/.*\.py$|^pytest\.ini$|^Dockerfile$|^docker-compose.*\.ya?ml$|^\.env\.example$)'
+  has_changed_path_matching "${mode}" '(^manage\.py$|^config/|^apps/|(^|.*/)(models|views|serializers|urls|settings|admin|forms|tasks)\.py$|(^|.*/)management/commands/|^templates/|^static/|'"${django_code_paths}"'|^pytest\.ini$|^Dockerfile$|^docker-compose.*\.ya?ml$|^\.env\.example$)'
 }
 
 schema_changes_exist() {
   local mode="${1:-all}"
-  has_changed_path_matching "${mode}" '(^src/sql/.*\.sql$|(^|.*/)migrations/|(^|.*/)schema|docs/db/|schema_snapshot|schema_columns|schema_indexes|schema_constraints)'
+  has_changed_path_matching "${mode}" '((^|.*/)migrations/|(^|.*/)schema|docs/db/|schema_snapshot|schema_columns|schema_indexes|schema_constraints)'
 }
 
 contract_changes_exist() {
   local mode="${1:-all}"
-  has_changed_path_matching "${mode}" '(^docs/DATA_CONTRACT\.md$|^src/db/models\.py$|^src/repositories/|^src/services/.*health|^src/scripts/.*audit|^src/scripts/.*analyze)'
+  has_changed_path_matching "${mode}" '(^docs/DATA_CONTRACT\.md$|'"${django_code_paths}"')'
 }
 
 logging_changes_exist() {
@@ -22,7 +26,7 @@ logging_changes_exist() {
 
 kpi_observability_changes_exist() {
   local mode="${1:-all}"
-  has_changed_path_matching "${mode}" '(^src/scripts/analyze_.*\.py$|^src/scripts/get_audit_events\.py$|^scripts/get_audit_details\.sh$|healthcheck|telegram|diagnostic|dashboard|read.?model|observability|analytics|KPI|kpi|^docs/KPI_REGISTRY\.md$)'
+  has_changed_path_matching "${mode}" '('"${django_code_paths}"'|^scripts/get_audit_details\.sh$|healthcheck|telegram|diagnostic|dashboard|read.?model|observability|analytics|KPI|kpi|^docs/KPI_REGISTRY\.md$)'
 }
 
 docs_governance_changes_exist() {
@@ -52,13 +56,13 @@ high_risk_changes_exist() {
   if app_behavior_changes_exist "${mode}"; then
     return 0
   fi
-  if has_changed_path_matching "${mode}" '(^docs/DATA_CONTRACT\.md$|^docs/db/|^src/sql/.*\.sql$|(^|.*/)migrations/|schema_snapshot|schema_columns|schema_indexes|schema_constraints)'; then
+  if has_changed_path_matching "${mode}" '(^docs/DATA_CONTRACT\.md$|^docs/db/|(^|.*/)migrations/|schema_snapshot|schema_columns|schema_indexes|schema_constraints)'; then
     return 0
   fi
   if has_changed_path_matching "${mode}" '(position_lots|lot_closures|trade_operations|reconciliation|fifo|accounting|manual_correction|manual-correction)'; then
     return 0
   fi
-  if has_changed_path_matching "${mode}" '(^src/services/(buy|sell|order|reconciliation)|^src/bot\.py$|BUY|SELL|buy_service|sell_service|order_service)'; then
+  if has_changed_path_matching "${mode}" "${django_code_paths}"; then
     return 0
   fi
   if logging_changes_exist "${mode}" || kpi_observability_changes_exist "${mode}"; then

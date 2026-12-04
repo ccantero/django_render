@@ -108,7 +108,7 @@ task as `STANDARD` before editing.
 Use it only when the requested deliverable changes documentation or
 documentation-governance files and does not change application behavior,
 tests, runtime configuration, schema, contracts, logs, operator output, hooks,
-skills, templates, or other protected workflow infrastructure.
+skills, or other protected workflow infrastructure.
 
 `DOCUMENTATION` is a specialized full-workflow profile. It MUST run:
 
@@ -126,9 +126,10 @@ If documentation work requires or discovers any non-documentation change,
 contract/schema semantic change, operator-output change, or protected workflow
 change, reclassify it as `STANDARD` before continuing.
 
-`AGENTS.md` and files under `.codex/hooks/`, `.codex/lib/`, and
-`.codex/templates/` remain protected workflow infrastructure. Changes to them
-always use `STANDARD`, even when their content is documentation-like.
+`AGENTS.md` and files under `.codex/hooks/` and `.codex/lib/` remain
+protected workflow infrastructure. The evidence template is
+`.codex/hooks/workflow-evidence.template.md`. Changes to those protected
+files always use `STANDARD`, even when their content is documentation-like.
 
 If the correct mode is uncertain, use `STANDARD`. These modes are internal
 single-agent workflows; they do not authorize sub-agents or delegation.
@@ -221,13 +222,13 @@ Current versioned skills:
 - `.codex/skills/documentation.md`
 - `.codex/skills/observability_governance.md`
 
-Deprecated sub-agent prompts have been moved to `.codex/legacy/subagents/`
-for review only. They are not active workflow inputs and must not be used to
-spawn or coordinate multiple agents.
+The legacy sub-agent archive `.codex/legacy/subagents/` was removed. Those
+prompts are not active workflow inputs and must not be used to spawn or
+coordinate multiple agents.
 
 ## Protected Workflow Infrastructure
 
-Files under `.codex/hooks/`, `.codex/lib/`, `.codex/templates/`, and `AGENTS.md` are protected workflow infrastructure.
+Files under `.codex/hooks/`, `.codex/lib/`, and `AGENTS.md` are protected workflow infrastructure. The evidence template is `.codex/hooks/workflow-evidence.template.md`.
 
 Codex must not modify them unless the user explicitly asks for workflow-infrastructure changes.
 
@@ -250,10 +251,11 @@ Rules:
   Additional evidence is conditional on behavior, documentation/workflow,
   schema, contract, KPI, observability, or logging impact.
 - Codex must generate workflow evidence for significant changes before commit.
-  The default local evidence path is `.codex/workflow-evidence.md`; it is
-  ignored by Git to avoid turning daily task evidence into protected
-  infrastructure churn. Use `CODEX_WORKFLOW_EVIDENCE=/tmp/<task>.md` when a
-  task-specific or disposable evidence file is clearer.
+  The default evidence file `.codex/workflow-evidence.md` is local and
+  untracked. Copy `.codex/hooks/workflow-evidence.template.md` to that path,
+  or set `CODEX_WORKFLOW_EVIDENCE` to a task-specific file such as
+  `/tmp/<task>.md`. Keeping the default file untracked avoids turning daily
+  task evidence into protected infrastructure churn.
 - For large or ambiguous changes, Codex must either confirm the intended
   evidence scope before commit or write provisional evidence and ask for
   review. High-risk changes must include tests, failing-test proof when
@@ -336,7 +338,7 @@ Rules:
 
 - Do not remove existing useful log fields.
 - Prefer additive structured fields over changing existing message text.
-- Keep secrets out of logs.
+- Keep secrets out of logs and documentation examples.
 - Logs used by operators or ChatGPT review must include enough version context to detect stale documentation.
 - If a log line is intentionally unstructured because of a third-party limitation, document that exception.
 

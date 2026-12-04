@@ -54,7 +54,7 @@ Shared hook logic lives under `.codex/lib/`:
 
 ## Workflow Evidence
 
-The validators look for a local, unversioned evidence file by default:
+The validators look for a local, untracked evidence file by default:
 
 ```bash
 .codex/workflow-evidence.md
@@ -66,17 +66,18 @@ Use another path with:
 CODEX_WORKFLOW_EVIDENCE=/tmp/current-codex-task.md .codex/hooks/pre-commit.sh
 ```
 
-Start from:
+Start from the evidence template:
 
 ```bash
 cp .codex/hooks/workflow-evidence.template.md .codex/workflow-evidence.md
 ```
 
-The default evidence file is intentionally ignored by Git. This keeps daily
-task evidence out of protected workflow infrastructure while preserving the
-hook's ability to validate high-risk commits. Use `CODEX_WORKFLOW_EVIDENCE`
-for disposable task files under `/tmp` or for a reviewed evidence file in a
-different location.
+The default evidence file `.codex/workflow-evidence.md` is local and untracked.
+Copy `.codex/hooks/workflow-evidence.template.md` or set `CODEX_WORKFLOW_EVIDENCE`.
+This keeps daily task evidence out of protected workflow infrastructure while
+preserving the hook's ability to validate high-risk commits. Use
+`CODEX_WORKFLOW_EVIDENCE` for disposable task files under `/tmp` or for a
+reviewed evidence file in a different location.
 
 The template is intentionally incomplete. The common evidence fields are:
 
@@ -108,9 +109,9 @@ semantics, and application behavior changes. Required evidence:
 ```text
 phases_completed: planner, implementer, tester, documentator
 impact: behavior
-tests_executed: pytest tests/unit/test_sell_service.py -q
+tests_executed: pytest core/tests.py -q
 pending_issues: none
-tests_created: tests/unit/test_sell_service.py covers the changed SELL behavior
+tests_created: core/tests.py covers the changed trading model behavior
 failing_test_proof: pytest failed before the fix for the expected reason
 docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md
 docs_updated: docs/CHANGELOG.md
@@ -223,9 +224,9 @@ unless `ALLOW_WORKFLOW_INFRA_CHANGE=1` is set:
 - `AGENTS.md`
 - `.codex/hooks/**`
 - `.codex/lib/**`
-- `.codex/templates/**`
-- `.codex/README.md`
-- `.codex/workflow-evidence.template.md`
+
+The evidence template `.codex/hooks/workflow-evidence.template.md` is protected
+with the other files under `.codex/hooks/`.
 
 When protected files are staged, review the diff manually first. Then commit
 with:
@@ -240,9 +241,9 @@ schema/DER checks, and version-header checks still run.
 
 ## Legacy Sub-Agent Prompts
 
-The previous sub-agent prompts are archived under `.codex/legacy/subagents/`
-for review only. They are not active workflow inputs and should not be wired
-back into hooks or task routing.
+The legacy archive `.codex/legacy/subagents/` was removed. Those prompts are
+not active workflow inputs and must not be wired back into hooks or task
+routing.
 
 ## Secret Scan
 
