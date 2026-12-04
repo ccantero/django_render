@@ -1,11 +1,34 @@
 ---
 doc_id: workflow-evidence
-doc_version: 1.0.7
+doc_version: 1.0.8
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
+
+# Workflow evidence — prune stale docs (2026-12-04)
+
+task_mode: DOCUMENTATION
+phases_completed: planner, implementer, tester, documentator
+impact: docs_only
+planner: problem: stale docs still point at a live .codex/subagents path, profit_factor is marked planned although the Django read model computes it, and DATA_CONTRACT section 11 shows an unquoted db_table while section 13 reads as current scope; scope: correct those facts in README, PLAN, PROJECT_STATE, KPI_REGISTRY, and DATA_CONTRACT sections 11 and 13, plus version headers on touched versioned docs and this evidence file; out of scope: AGENTS.md, .codex/hooks, a CHANGELOG rewrite, PLAN history beyond the path near line 211, IMPLEMENTATION_WORK, the security audit, other bot-owned DATA_CONTRACT chapters, other KPI rows, binancebot, migrations, dependencies, merge, and deploy; components: those markdown files and .codex/workflow-evidence.md; contract impact: example text and a historical label only, no runtime contract change; logging impact: none; versioning: patch doc_version and last_verified_at 2026-12-04 on touched versioned docs, VERSION stays 3.2.1; schema/DER: none; test strategy: no new behavior test, run the documented full pytest suite; risks: paired bot copies stay stale, and older impact behavior lines in this cumulative file keep the hook on the high-risk evidence path
+implementation: documentation only; no application behavior changed and no new behavior test was created; dead .codex/subagents paths now point at .codex/legacy/subagents; the profit_factor row status is implemented; DATA_CONTRACT section 11 db_table matches core/trading_models.py; section 13 is marked historical
+tests_created: no new test file; documentation-only change and application behavior did not change
+failing_test_proof: application behavior did not change, so no new failing test was written; the existing suite is the validation
+tests_executed: DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q: 561 passed, 3 skipped, 0 failed, 61 subtests passed in 67.80s; 272 warnings from the missing staticfiles directory and the existing DRF unordered pagination warning
+pending_issues: CI was not run; Codex review was not run; the paired binancebot DATA_CONTRACT and KPI_REGISTRY copies were not compared; disposable PostgreSQL was not run; no merge and no deploy
+docs_reviewed: README.md, PLAN.md, docs/DATA_CONTRACT.md, docs/PROJECT_STATE.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/CHANGELOG.md, docs/KPI_REGISTRY.md; docs/db reviewed, no schema change
+docs_updated: README.md 1.1.56, PLAN.md 1.1.39, docs/PROJECT_STATE.md 1.1.60, docs/DATA_CONTRACT.md 1.0.66, docs/KPI_REGISTRY.md 1.0.39, .codex/workflow-evidence.md 1.0.8; last_verified_at 2026-12-04; docs/ARCHITECTURE.md 1.1.38, docs/DESIGN.md 1.1.49, and docs/CHANGELOG.md 1.1.73 reviewed and left unchanged; VERSION stays 3.2.1
+changelog: not_applicable: the approved brief forbids rewriting docs/CHANGELOG.md; this task corrects stale documentation and does not change runtime behavior
+schema_der: not_applicable: no schema, migration, DER, or docs/db change
+data_contract_sync: follow_up: django_render section 11 example and section 13 historical mark were corrected; the binancebot paired copy was not edited
+logging_observability: no runtime logging, healthcheck, Telegram, or CLI output change
+kpi_registry_reviewed: yes
+kpi_registry_updated: yes
+kpi_registry_sync_checked: not-available
+protected_infrastructure: no changes to AGENTS.md, .codex/hooks, .codex/lib, or .codex/templates
+final_report: planner recorded above; no new behavior test because application behavior did not change; code changes are documentation only; tests_executed records 561 passed, 3 skipped, 0 failed, 61 subtests passed; docs updated as listed and CHANGELOG left unchanged under the brief; logging unchanged; schema and DER unchanged; pending issues are CI, Codex review, paired bot copies, and disposable PostgreSQL
 
 # Workflow evidence — Valores usados single line (2026-11-28)
 

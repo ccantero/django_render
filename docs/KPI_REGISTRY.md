@@ -1,9 +1,9 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.38
+doc_version: 1.0.39
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-10-27
+last_verified_at: 2026-12-04
 source_repo: binanceBot
 ---
 
@@ -524,7 +524,7 @@ Source family: `get_audit_events.py`, Trapped Capital holding-time buckets,
 | `normalized_fees` | KPI | Fees normalized for review. | aggregate fees when fill/operation data supports normalization | `trade_fills`, `trade_operations` | Audit events | Operator review | USDT or asset-specific | Unavailable when source data lacks fee evidence. | realized PnL | Fee treatment must be explicit. |
 | `win_rate` | KPI | Share of closed outcomes with positive PnL. | `wins / closed_count * 100` | `lot_closures` buckets | Trapped Capital, audit-style reports | Operator review | percent | `None` when no closed sample. | profitable symbols count | Depends on grouping window. |
 | `average_win_loss` | KPI | Average winning and losing realized PnL. | avg positive PnL and avg negative PnL | `lot_closures` | Planned/current bucket summaries | Operator review | USDT | `None` when side has no samples. | profit factor | Uses arithmetic averages. |
-| `profit_factor` | KPI | Gross wins divided by gross losses. | `sum(winning pnl) / abs(sum(losing pnl))` | `lot_closures` | Planned | Future performance report | ratio | `None` when no losses or no sample. | win rate | Status: `planned`. Not currently a primary emitted field. |
+| `profit_factor` | KPI | Gross wins divided by gross losses. | `sum(winning pnl) / abs(sum(losing pnl))` | `lot_closures` | Django Analytics | `/dashboard/analytics/` | ratio | `None` when no losses or no sample. | win rate | Status: `implemented`. Computed by `_calculate_performance_kpis` in `dashboard/dashboard_read_model.py` and shown on `/dashboard/analytics/`. |
 | `gross_deployed_capital_approximation` | Diagnostic | Approximate capital deployed through operations. | sum BUY gross quote or closed notional when available | `trade_operations.gross_quote`, closures | Audit/Trapped Capital | Operator review | USDT | Unavailable when notional evidence missing. | account equity | Approximation, not audited cashflow. |
 | `pnl_by_symbol` | KPI | Realized PnL grouped by symbol. | `sum(realized_pnl) group by symbol` | `lot_closures` | Audit-style reports | Operator review | USDT | Empty when no closures in window. | unrealized symbol PnL | Realized only. |
 | `pnl_by_day` | KPI | Realized PnL grouped by UTC calendar day. | `sum(lot_closures.realized_pnl)` grouped by linked operation `executed_at`, falling back to `created_at` only when execution time is null | `lot_closures.realized_pnl`, linked `trade_operations` timestamp | Django Analytics | Analytics, `/buy_status` current UTC day | USDT/day | Empty when no linked operation timestamps fall in the UTC day; closures without a linked operation timestamp remain in total/symbol PnL but not day grouping. | Daily Audit rolling previous-24h window; Binance "Today's PNL" | UTC interval is `[00:00, next 00:00)`. |
