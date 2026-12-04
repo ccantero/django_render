@@ -1,13 +1,36 @@
 ---
 doc_id: changelog
-doc_version: 1.1.73
+doc_version: 1.1.74
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-04 - Stop tracking local workflow evidence
+
+Type: operations
+Runtime version: 3.2.1
+Schema version: unknown
+Docs affected:
+- docs/CHANGELOG.md
+
+Summary:
+- `.gitignore` lists `.codex/workflow-evidence.md`.
+- That path is removed from the Git index. The working copy stays on disk as a local evidence log.
+- `tests/test_workflow_evidence_gitignore.py` runs `git check-ignore -q .codex/workflow-evidence.md` from the repository root and expects exit 0. If the git executable or a git work tree is unavailable, the test skips and prints the reason.
+- Application `VERSION` stays `3.2.1`. History was not rewritten.
+
+Operator impact:
+- New clones do not contain the evidence log. Copy `.codex/hooks/workflow-evidence.template.md` to `.codex/workflow-evidence.md` when a local log is needed.
+- Dashboard behavior, data contracts, schema, and runtime logging are unchanged.
+
+Validation:
+- `DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest tests/test_workflow_evidence_gitignore.py -q` failed before the ignore rule and index removal because `git check-ignore` exited 1, then passed.
+- `DJANGO_SKIP_ENV_FILE=1 .venv/bin/pytest -q`: 562 passed, 3 skipped, 0 failed, 61 subtests passed.
+- KPI registry reviewed; no update needed.
 
 ## 2026-11-28 - Keep Valores usados on one line
 
