@@ -1,9 +1,9 @@
 ---
 doc_id: project-plan
-doc_version: 1.1.39
+doc_version: 1.1.40
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-12-06
 source_repo: django_render
 ---
 
@@ -208,7 +208,7 @@ Additional pending visibility work:
 - drf-spectacular schema and Swagger views are wired at `/api/schema` and `/api/docs`.
 - Test configuration exists for Django test runner and pytest-django.
 - Project documentation exists for architecture, design, project state, and the shared bot data contract.
-- Strict Codex workflow files were added under `AGENTS.md`, `.codex/skills/`, and `.codex/legacy/subagents/`.
+- Strict Codex workflow files were added under `AGENTS.md` and `.codex/skills/`. `.codex/legacy/subagents/` is archived reference only.
 - Dashboard requires login for operational views.
 - Dust / residual dashboard reads `bot.dust_detections`.
 - Telegram mobile diagnostics commands read shared bot state through the existing webhook:
