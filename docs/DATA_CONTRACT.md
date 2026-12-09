@@ -1,9 +1,9 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.65
+doc_version: 1.0.66
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-10-27
+last_verified_at: 2026-12-04
 source_repo: binanceBot
 ---
 
@@ -2302,7 +2302,7 @@ class PositionLot(models.Model):
 
     class Meta:
         managed = False
-        db_table = "bot.position_lots"  # adjust to actual schema/table name
+        db_table = '"bot"."position_lots"'
 ```
 
 Use the actual schema/table names from the database.
@@ -2325,6 +2325,8 @@ Before changing code:
 ---
 
 ## 13. First Dashboard Version Scope
+
+Historical. This section records the recommended scope of the first dashboard version. It is not the current dashboard scope.
 
 Recommended first version:
 
