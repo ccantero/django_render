@@ -1,0 +1,42 @@
+# Runs the existing pytest suite on pull requests and on pushes to main.
+# Python comes from .python-version, which is 3.12.9. ubuntu-latest is
+# Ubuntu 26.04, and the setup-python manifest has no x64 build of 3.12.9
+# for that image. ubuntu-24.04 publishes that exact build, so the pin stays
+# 3.12.9. DJANGO_SKIP_ENV_FILE=1 keeps pytest on the suite's local SQLite
+# settings. PostgreSQL locking tests stay skipped.
+# Any install, collection, or test failure fails the job.
+
+name: pytest
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python from .python-version
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run pytest
+        env:
+          DJANGO_SKIP_ENV_FILE: "1"
+        run: python -m pytest -q

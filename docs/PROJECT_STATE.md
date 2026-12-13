@@ -1,9 +1,9 @@
 ---
 doc_id: project-state
-doc_version: 1.1.59
+doc_version: 1.1.61
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-06
 source_repo: django_render
 ---
 
@@ -414,8 +414,9 @@ Versioned workflow assets include:
 ```text
 AGENTS.md
 .codex/skills/
-.codex/subagents/
 ```
+
+`.codex/legacy/subagents/` is archived reference only. It is not an active workflow asset.
 
 Operational documentation work currently planned but not implemented in
 application behavior:
