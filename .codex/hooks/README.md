@@ -240,8 +240,8 @@ schema/DER checks, and version-header checks still run.
 
 ## Legacy Sub-Agent Prompts
 
-The previous sub-agent prompts are archived under `.codex/legacy/subagents/`
-for review only. They are not active workflow inputs and should not be wired
+The inactive sub-agent archive under `.codex/legacy/subagents/` was removed.
+Those prompts are not active workflow inputs and should not be wired
 back into hooks or task routing.
 
 ## Secret Scan
