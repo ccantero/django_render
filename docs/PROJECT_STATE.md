@@ -1,9 +1,9 @@
 ---
 doc_id: project-state
-doc_version: 1.1.61
+doc_version: 1.1.62
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-06
+last_verified_at: 2026-12-13
 source_repo: django_render
 ---
 
@@ -416,7 +416,7 @@ AGENTS.md
 .codex/skills/
 ```
 
-`.codex/legacy/subagents/` is archived reference only. It is not an active workflow asset.
+The inactive sub-agent archive under `.codex/legacy/subagents/` was removed. It is not an active workflow asset.
 
 Operational documentation work currently planned but not implemented in
 application behavior:

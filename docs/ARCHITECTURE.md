@@ -1,9 +1,9 @@
 ---
 doc_id: architecture
-doc_version: 1.1.38
+doc_version: 1.1.39
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-04
 source_repo: django_render
 ---
 
@@ -337,16 +337,7 @@ from the owner-provided deploy log and static HEAD response recorded in
 
 ## 5. Source of Truth Rules
 
-- `bot.position_lots` is the accounting source of truth.
-- `bot.portfolio` is a projection/read layer.
-- Binance Spot is live operational truth for current exchange balances, but it
-  is not stored or mutated by Django.
-- `bot.trade_operations` is the economic operation layer.
-- `bot.trade_fills` is the raw execution/audit layer.
-- `bot.lot_closures` is the FIFO closure audit layer.
-- `bot.dust_detections` is an observational read model.
-- `bot.sell_decision_events` is a read-only SELL diagnostics event log.
-- `bot.manual_corrections` is the manual correction request/audit workflow.
+Accounting source of truth, projection, exchange-balance, and bot-owned table roles are defined in [`DATA_CONTRACT.md`](DATA_CONTRACT.md).
 
 ---
 

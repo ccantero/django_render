@@ -2,31 +2,12 @@
 
 ## When To Use
 
-Use this skill for every implementation that changes application behavior, public interfaces, settings behavior, data handling, views, serializers, models, templates, logs consumed by operators, healthcheck payloads, CLI output, or user workflows.
+Use this skill in the Implementer phase when application behavior, a public interface, settings, data handling, or operator output changes, and in the Tester phase when that behavior is validated.
 
-Documentation-only and governance-only changes may skip new behavior tests only when the implementer explicitly states that no application behavior changed.
+Read AGENTS.md first.
 
-## Steps
+## Pointers
 
-1. Identify the smallest behavior to protect.
-2. Add or update a focused test before implementation.
-3. Run the focused test and confirm it fails.
-4. Confirm the failure reason matches the intended behavior gap.
-5. Implement the minimal fix.
-6. Re-run the focused test and confirm it passes.
-7. Avoid unrelated refactors.
-8. For structured logging or operator-output changes, assert the presence of stable fields when practical.
-9. For schema/contract changes, add or update tests that protect the expected data interpretation when practical.
-
-## Failure Conditions
-
-- Implementation is written before the failing test.
-- No test is created for an application behavior change.
-- The initial failing test is not executed.
-- The initial test passes unexpectedly.
-- The initial test fails for an unrelated reason.
-- The fix changes unrelated behavior.
-- The focused test is not re-run after implementation.
-- Operator-facing log/output fields changed without test coverage or explicit justification.
-
-On failure, stop and report the failed TDD checkpoint.
+- TDD order and the documentation-only exception: AGENTS.md, Implementer Enforcement
+- Tester duties and failure conditions: AGENTS.md, Tester Enforcement
+- Logging and operator-output checks: AGENTS.md, Logging Governance and Tester Enforcement

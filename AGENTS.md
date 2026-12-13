@@ -221,8 +221,8 @@ Current versioned skills:
 - `.codex/skills/documentation.md`
 - `.codex/skills/observability_governance.md`
 
-Deprecated sub-agent prompts have been moved to `.codex/legacy/subagents/`
-for review only. They are not active workflow inputs and must not be used to
+The inactive sub-agent archive under `.codex/legacy/subagents/` was removed.
+Those prompts are not active workflow inputs and must not be restored to
 spawn or coordinate multiple agents.
 
 ## Protected Workflow Infrastructure
