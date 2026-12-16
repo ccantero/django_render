@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.75
+doc_version: 1.1.76
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-16
@@ -16,7 +16,11 @@ Runtime version: 3.3.0
 Schema version: unknown
 
 Staff and superusers can publish a manual BUY and monitor their own Worker
-revisions. See [setup and mobile acceptance](PWA_BUY.md). No schema or grant
+revisions. Recovery uses the latest journal intent across sessions. Explicit
+new purchases require a terminal predecessor. The mobile detail includes
+fills, partial evidence and optional accounting reads at a verified cut.
+Worker health and available capacity require independent evidence.
+See [setup and mobile acceptance](PWA_BUY.md). No schema or grant
 changes. The journal remains authoritative for V2 settlement.
 
 Django checks, SQLite tests and focused disposable PostgreSQL tests passed.

@@ -1,6 +1,6 @@
 ---
 doc_id: project-state
-doc_version: 1.1.62
+doc_version: 1.1.63
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-16
@@ -13,7 +13,10 @@ source_repo: django_render
 
 [Manual V2 BUY](PWA_BUY.md) targets the existing Worker journal. Production
 connectivity, grants, execution and V2 portfolio visibility remain unverified.
-The legacy diagnostics below cannot establish end-to-end acceptance.
+The manual page can show balances and the purchase lot at a verified V2 cut
+when the required read access and recent evidence exist. Current Worker
+health and BUY capacity have no established mobile feed. The legacy
+diagnostics below cannot establish end-to-end acceptance.
 
 ## Read-only Bot Diagnostics API PoC
 

@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 from datetime import UTC, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
@@ -70,11 +70,57 @@ def _payload(account, owner, operation, symbol, budget, now, watermark):
                 accounting_summary=None, observed_execution=None), digest
 
 
+def current(owner):
+    """The last published intent survives logout, including terminal results."""
+    stream, account = target()
+    with _journal().cursor() as cur:
+        cur.execute("""
+            SELECT operation_id FROM v2.messages
+            WHERE stream_id=%s AND account_ref=%s AND trader_id=%s
+              AND type='BuyRequest' AND revision=1
+              AND submission_key=%s || operation_id::text
+            ORDER BY seq DESC LIMIT 1
+        """, [stream, account, TRADER, f"{owner}:"])
+        row = cur.fetchone()
+    if not row:
+        return None
+    result = lookup(owner, row[0])
+    if not result:
+        raise DatabaseError("Missing BUY revision")
+    return result
+
+
+def next_operation(owner, previous):
+    """One possible successor per terminal intent, even on different devices."""
+    if previous and previous["status"] not in ("SUCCESS", "FAIL"):
+        return None
+    stream, account = target()
+    predecessor = previous["request_id"] if previous else None
+    return str(uuid5(UUID(stream), _json([account, TRADER, str(owner), predecessor])))
+
+
+def _execution(data):
+    """Expose only venue facts, including partial evidence without declaring a fill final."""
+    if not data:
+        return None
+    facts = {k: data[k] for k in (
+        "symbol", "order_id", "exchange_status", "execution_kind", "evidence_hash",
+        "executed_base_quantity", "executed_quote_quantity", "fees",
+        "executed_at_start", "executed_at_end", "fill_conflict", "omitted_fill_count",
+    ) if k in data}
+    facts["fills"] = [
+        {k: fill[k] for k in ("trade_id", "base_quantity", "quote_quantity",
+                               "commission_asset", "commission_quantity") if k in fill}
+        for fill in data.get("fills", [])
+    ]
+    return facts
+
+
 def lookup(owner, operation):
     stream, account = target()
     with _journal().cursor() as cur:
         cur.execute("""
-            SELECT message_id, revision, client_order_id, payload::text
+            SELECT message_id, revision, client_order_id, payload::text, seq
             FROM v2.messages
             WHERE stream_id=%s AND account_ref=%s AND type='BuyRequest'
               AND operation_id=%s AND revision IS NOT NULL
@@ -84,17 +130,11 @@ def lookup(owner, operation):
         row = cur.fetchone()
         if not row:
             return None
-        message, revision, client_id, raw = row
+        message, revision, client_id, raw, seq = row
         payload = json.loads(raw)
         requested = payload["requested"]
-        outcome = payload["outcome"]
-        if outcome is not None:
-            outcome = {k: outcome[k] for k in (
-                "symbol", "order_id", "exchange_status", "execution_kind", "evidence_hash",
-                "executed_base_quantity", "executed_quote_quantity", "fees",
-                "executed_at_start", "executed_at_end",
-            ) if k in outcome}
-        observed = payload["observed_execution"] or {}
+        outcome = _execution(payload["outcome"])
+        observed = _execution(payload["observed_execution"])
         admission = payload["admission"] or {}
         details = payload["error_details"] or admission.get("error_details") or {}
         result = {
@@ -105,7 +145,8 @@ def lookup(owner, operation):
             "error_code": payload["error_code"], "reason": details.get("reason"),
             "wait_reason": admission.get("wait_reason"),
             "applied_control_version": admission.get("applied_control_version"),
-            "order_id": (outcome or {}).get("order_id") or observed.get("order_id"),
+            "order_id": (outcome or {}).get("order_id") or (observed or {}).get("order_id"),
+            "seq": seq, "observed_execution": observed,
             "outcome": outcome, "accounting_summary": payload["accounting_summary"],
         }
         if payload["status"] == "SUCCESS":
@@ -157,6 +198,10 @@ def publish(owner, operation, symbol, budget):
         # A competing retry may have committed while we waited for the lock.
         if existing := replay():
             return existing
+
+        # Serialise against different IDs as well as retries of the same ID.
+        if operation != next_operation(owner, current(owner)):
+            raise Conflict
 
         payload, digest = _payload(account, owner, operation, symbol, budget, now, watermark)
         cur.execute("""

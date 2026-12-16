@@ -16,6 +16,10 @@
     </div>
     <a class="btn btn-primary" href="{% url 'trader_buy' %}">Volver a consultar</a>
   {% else %}
+    <p class="small mb-1">Estado solicitado · {{ desired|default:"sin datos" }}<br>
+      Salud del Worker · sin verificar<br>
+      BUY habilitado, fondos libres y cupos · sin verificar</p>
+    <p class="small">Diario V2 configurado<br><code>{{ stream }}</code></p>
     <p class="small">Solicitud / operación<br><code>{{ request_id }}</code></p>
     {% if result %}
       <h2 class="h5">{{ result.symbol }} · {{ result.quote_budget }} USDT</h2>
@@ -35,9 +39,23 @@
       {% else %}
         <div class="alert alert-info">En proceso. La publicación no confirma la compra.</div>
       {% endif %}
+      {% if result.status == 'UNKNOWN' and result.observed_execution %}
+        <p>Datos parciales · Base {{ result.observed_execution.executed_base_quantity|default:"sin datos" }}
+          · USDT {{ result.observed_execution.executed_quote_quantity|default:"sin datos" }}</p>
+      {% endif %}
+      {% if result.outcome.fills %}
+        <details class="my-2"><summary>Ejecuciones de Binance</summary>
+          {% for fill in result.outcome.fills %}
+            <p>#{{ fill.trade_id }} · Base {{ fill.base_quantity }} · {{ fill.quote_quantity }} USDT<br>
+              Comisión {{ fill.commission_quantity }} {{ fill.commission_asset }}</p>
+          {% endfor %}
+        </details>
+      {% endif %}
+      {% if result.applied_control_version %}<p>Control evaluado · {{ result.applied_control_version }}</p>{% endif %}
       {% if result.error_code %}<p>Motivo · {{ result.error_code }} {{ result.reason|default:"" }}</p>{% endif %}
       {% if result.wait_reason %}<p>Espera · {{ result.wait_reason }}</p>{% endif %}
       {% if result.order_id %}<p>Orden Binance · {{ result.order_id }}</p>{% endif %}
+      <p class="small">Cliente Binance · {{ result.client_order_id }}</p>
       <p><a href="{% url 'trader_status' request_id %}">Ver evidencia JSON</a></p>
       {% if result.status == 'SUCCESS' or result.status == 'FAIL' %}
         <form method="post" action="{% url 'trader_submit' %}">{% csrf_token %}
@@ -47,7 +65,30 @@
       {% else %}
         <a class="btn btn-primary btn-block btn-lg" href="{% url 'trader_buy' %}">Actualizar estado</a>
       {% endif %}
-    {% else %}
+    {% endif %}
+    <section class="border rounded p-3 my-3">
+      <form method="get" action="{% url 'trader_buy' %}">
+        {% if result %}
+          <input type="hidden" name="symbol" value="{{ result.symbol }}">
+        {% else %}
+          <label for="check-symbol">Consultar saldo antes de comprar</label>
+          <input class="form-control mb-2" id="check-symbol" name="symbol" placeholder="ETHUSDT"
+                 value="{{ symbol }}" maxlength="40" required autocapitalize="characters">
+        {% endif %}
+        <button class="btn btn-outline-primary btn-block">Consultar saldo V2</button>
+      </form>
+      {% if balances %}
+        <p class="mt-2 mb-1">{{ symbol }} · {{ balances.cash }} USDT en el diario<br>
+          Saldo neto · {% if balances.quantity != None %}{{ balances.quantity }} {{ balances.asset }}{% else %}sin registro{% endif %}
+          {% if result.status == 'SUCCESS' %}<br>Lote de esta compra · {{ balances.lot|default:"sin registro" }} {{ balances.asset }}{% endif %}</p>
+        <small>Última actividad registrada del Worker · {{ balances.activity|date:"c" }}<br>
+          Secuencia {{ balances.tip }} · Corte contable {{ balances.anchor }}<br>
+          El saldo contable no confirma fondos libres en Binance.</small>
+      {% elif check %}
+        <p class="mt-2 mb-0">Saldo V2 no disponible. Verificá el símbolo, el acceso y la vigencia de los datos.</p>
+      {% endif %}
+    </section>
+    {% if not result %}
       <form method="post" action="{% url 'trader_submit' %}" autocomplete="off">
         {% csrf_token %}
         <input type="hidden" name="request_id" value="{{ request_id }}">

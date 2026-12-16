@@ -9,6 +9,8 @@ from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connection, connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 
+from core.models import BotControl
+
 STREAM = str(uuid4())
 TARGET = override_settings(V2_STREAM_ID=STREAM, V2_ACCOUNT_REF="fixture")
 PAGE = "/bot/buy/"
@@ -62,8 +64,8 @@ class BuyViews(TestCase):
         self.assertEqual(csrf.post(SUBMIT).status_code, 403)
         self.assertEqual(self.client.get(SUBMIT).status_code, 405)
 
-    @patch("core.trader.lookup", return_value=None)
-    def test_confirm_retry_and_refresh(self, lookup):
+    @patch("core.trader.current", return_value=None)
+    def test_confirm_retry_and_refresh(self, current):
         form = self.client.get(PAGE)
         self.assertContains(form, "compra real")
         operation = form.context["request_id"]
@@ -85,10 +87,35 @@ class BuyViews(TestCase):
             response = self.client.post(SUBMIT, data)
             self.assertEqual(response.status_code, 202)
             self.assertEqual(response.json()["status"], "PENDING")
-            lookup.return_value = publish.return_value
+            current.return_value = publish.return_value
             self.assertContains(self.client.get(PAGE), "PENDING")
             self.assertNotContains(self.client.get(PAGE), "Enviar solicitud")
-            self.assertEqual(self.client.get(status_url(operation)).json(), publish.return_value)
+            with patch("core.trader.lookup", return_value=publish.return_value):
+                self.assertEqual(self.client.get(status_url(operation)).json(), publish.return_value)
+
+    @patch("core.trader.current")
+    def test_login_shows_prior_result_and_requires_explicit_successor(self, current):
+        operation = str(uuid4())
+        current.return_value = dict(status="UNKNOWN", request_id=operation)
+        self.assertContains(self.client.get(PAGE), "Resultado incierto")
+        new = dict(request_id=operation, new="yes")
+        self.assertEqual(self.client.post(SUBMIT, new).status_code, 409)
+        current.return_value["status"] = "SUCCESS"
+        self.client.logout()
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(PAGE), "Compra ejecutada")
+        self.assertRedirects(self.client.post(SUBMIT, new), PAGE)
+        self.assertContains(self.client.get(PAGE), "Enviar solicitud")
+
+    @patch("core.trader.current", return_value=None)
+    def test_run_is_not_health_and_missing_evidence_is_safe(self, current):
+        BotControl.objects.create(pk=1, is_paused=False)
+        page = self.client.get(PAGE, {"symbol": "ETHUSDT"})
+        self.assertContains(page, "Estado solicitado · RUN")
+        self.assertContains(page, "Salud del Worker · sin verificar")
+        self.assertContains(page, "Saldo V2 no disponible")
+        self.assertNotContains(page, "journal_usdt")
+        self.assertContains(page, "Enviar solicitud")
 
     @override_settings(V2_STREAM_ID="")
     def test_no_implicit_target(self):
@@ -112,6 +139,7 @@ class BuyJournal(TransactionTestCase):
                     seq bigint, type text, contract_version text, accounting_rules_version text,
                     parent_message_id uuid, split_index int,
                     recorded_at timestamptz, operation_id uuid, revision int, payload jsonb,
+                    accounting_state_hash text,
                     body_hash text, trader_id text, submission_key text, client_order_id text,
                     UNIQUE(stream_id,seq), UNIQUE(stream_id,operation_id,revision));
                 CREATE UNIQUE INDEX enqueue_key ON v2.messages(stream_id,trader_id,submission_key)
@@ -133,20 +161,40 @@ class BuyJournal(TransactionTestCase):
         with connection.cursor() as cur:
             cur.execute("DROP SCHEMA v2 CASCADE")
 
+    def login_again(self):
+        client = Client()
+        client.force_login(self.user)
+        return client
+
+    def test_lost_response_and_session_recover_current_intent(self):
+        self.client.post(SUBMIT, self.data)  # discard response
+        fresh = self.login_again()
+        page = fresh.get(PAGE)
+        self.assertEqual(page.context["request_id"], self.op)
+        self.assertContains(page, "PENDING")
+        self.assertNotContains(page, "Enviar solicitud")
+        self.assertEqual(fresh.post(SUBMIT, self.data).json()["request_id"], self.op)
+        self.assertEqual(fresh.post(SUBMIT, dict(request_id=self.op, new="yes")).status_code, 409)
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM v2.messages WHERE revision=1")
+            self.assertEqual(cur.fetchone(), (1,))
+
     def test_concurrent_retry_and_immutable_intent(self):
         barrier = Barrier(2)
 
-        def submit():
-            client = Client()
-            client.cookies = self.client.cookies.copy()
+        clients = [self.client, self.login_again()]
+        forms = [(client, client.get(PAGE).context["request_id"]) for client in clients]
+
+        def submit(form):
+            client, operation = form
             try:
                 barrier.wait(timeout=5)
-                return client.post(SUBMIT, self.data).json()
+                return client.post(SUBMIT, dict(self.data, request_id=operation)).json()
             finally:
                 connections.close_all()
 
         with ThreadPoolExecutor(2) as pool:
-            results = list(pool.map(lambda _: submit(), range(2)))
+            results = list(pool.map(submit, forms))
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0]["status"], "PENDING")
         self.assertIsNone(results[0]["outcome"])
@@ -176,8 +224,8 @@ class BuyJournal(TransactionTestCase):
                     FROM v2.messages WHERE seq=5
                 """, [str(uuid4()), revision, revision, {
                     "SUBMITTING": '{"status":"SUBMITTING"}',
-                    "UNKNOWN": '{"status":"UNKNOWN","observed_execution":{"order_id":"42"}}',
-                    "SUCCESS": '{"status":"SUCCESS","outcome":{"order_id":"42"},"accounting_summary":{"child_count":2}}',
+                    "UNKNOWN": '{"status":"UNKNOWN","observed_execution":{"order_id":"42","executed_base_quantity":"0.1","secret":"hidden"}}',
+                    "SUCCESS": '{"status":"SUCCESS","outcome":{"order_id":"42","fills":[{"trade_id":17,"base_quantity":"0.1","secret":"hidden"}]},"accounting_summary":{"child_count":2}}',
                 }[state]])
                 if state == "SUCCESS":
                     cur.execute("""
@@ -188,13 +236,63 @@ class BuyJournal(TransactionTestCase):
                     """)
             current = self.client.get(url).json()
             self.assertEqual(current["status"], state)
-            self.assertContains(self.client.get(PAGE), state)
+            restored = self.login_again()
+            page = restored.get(PAGE)
+            self.assertContains(page, state)
+            self.assertNotContains(page, "Enviar solicitud")
+            if state != "SUCCESS":
+                self.assertEqual(restored.post(SUBMIT, dict(request_id=self.op, new="yes")).status_code, 409)
             if state == "UNKNOWN":
                 self.assertEqual(current["order_id"], "42")
                 self.assertIsNone(current["outcome"])
+                self.assertEqual(current["observed_execution"]["executed_base_quantity"], "0.1")
+                self.assertNotIn("secret", current["observed_execution"])
+        self.assertEqual(current["outcome"]["fills"], [{"trade_id": 17, "base_quantity": "0.1"}])
         self.assertEqual(current["movements"][0]["delta"], "-10")
         self.assertEqual(current["accounting_summary"]["child_count"], 2)
         self.assertEqual(self.client.post(SUBMIT, self.data).json(), current)
+        self.assertContains(restored.get(PAGE, {"symbol": "BTCUSDT"}), "Saldo V2 no disponible")
+        with connection.cursor() as cur:
+            cur.execute("""
+                UPDATE v2.messages SET payload='{"symbol_catalog":{"markets":[
+                    {"symbol":"ETHUSDT","base_asset":"ETH","quote_asset":"USDT"}]}}'
+                    WHERE seq=1;
+                UPDATE v2.messages SET recorded_at=now() WHERE revision=4;
+                UPDATE v2.streams SET next_seq=12;
+                INSERT INTO v2.messages(stream_id,seq,type,payload)
+                    SELECT stream_id,11,'LotMovement','{}'::jsonb FROM v2.streams;
+                CREATE TABLE v2.projections(stream_id uuid, cursor bigint, state_hash text, state json);
+                INSERT INTO v2.projections
+                    SELECT stream_id,11,NULL,json_build_object('account_ref','fixture','watermark',11,
+                        'balances',json_build_object('USDT','90','ETH','0.4'),
+                        'lots',json_build_object(%s::text,json_build_object(
+                            'asset','ETH','quantity','0.1','policy','TRADING')))
+                    FROM v2.streams;
+                UPDATE v2.projections SET state_hash=encode(sha256(convert_to(state::text,'UTF8')),'hex');
+                UPDATE v2.messages SET accounting_state_hash=(SELECT state_hash FROM v2.projections)
+                    WHERE seq=11
+            """, [self.op])
+        page = restored.get(PAGE, {"symbol": "BTCUSDT"})
+        self.assertContains(page, "0.4 ETH")
+        self.assertContains(page, "Lote de esta compra · 0.1 ETH")
+        self.assertContains(page, "Corte contable 11")
+        with connection.cursor() as cur:
+            cur.execute("UPDATE v2.projections SET cursor=10")
+        self.assertContains(restored.get(PAGE, {"symbol": "ETHUSDT"}), "Saldo V2 no disponible")
+
+    def test_unrelated_draft_cannot_skip_the_current_intent(self):
+        from core import trader
+
+        self.client.post(SUBMIT, self.data)
+        with self.assertRaises(trader.Conflict):
+            trader.publish(self.user.pk, str(uuid4()), "ETHUSDT", "10")
+        other = operator("separate@example.org")
+        client = Client()
+        client.force_login(other)
+        other_id = client.get(PAGE).context["request_id"]
+        self.assertNotEqual(other_id, self.op)
+        self.assertEqual(client.post(SUBMIT, dict(self.data, request_id=other_id)).status_code, 202)
+        self.assertEqual(self.login_again().get(PAGE).context["request_id"], self.op)
 
     def test_rollback_and_fail(self):
         with connection.cursor() as cur:
@@ -213,7 +311,52 @@ class BuyJournal(TransactionTestCase):
                     '{"status":"FAIL","error_code":"BUY_PAUSED"}'::jsonb
                 FROM v2.messages WHERE seq=5
             """, [str(uuid4())])
-        self.assertContains(self.client.get(PAGE), "BUY_PAUSED")
+            cur.execute("UPDATE v2.streams SET next_seq=7")
+        self.assertContains(self.login_again().get(PAGE), "BUY_PAUSED")
         self.assertRedirects(self.client.post(SUBMIT, new), PAGE)
         self.assertNotEqual(self.client.get(PAGE).context["request_id"], self.op)
         self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 400)
+        second = self.client.get(PAGE).context["request_id"]
+        another = self.login_again()
+        self.assertContains(another.get(PAGE), "BUY_PAUSED")
+        self.assertEqual(another.post(SUBMIT, dict(self.data, request_id=second)).status_code, 400)
+        self.assertRedirects(another.post(SUBMIT, new), PAGE)
+        self.assertEqual(another.get(PAGE).context["request_id"], second)
+        for client in [self.client, another]:
+            self.assertEqual(client.post(SUBMIT, dict(self.data, request_id=second)).status_code, 202)
+        self.assertEqual(self.login_again().get(PAGE).context["request_id"], second)
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM v2.messages WHERE revision=1")
+            self.assertEqual(cur.fetchone(), (2,))
+
+    def test_only_fresh_anchored_balances_for_this_target(self):
+        with connection.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE v2.projections(stream_id uuid, cursor bigint, state_hash text, state json);
+                UPDATE v2.messages SET recorded_at=now();
+                UPDATE v2.messages SET payload='{"symbol_catalog":{"markets":[
+                    {"symbol":"ETHUSDT","base_asset":"ETH","quote_asset":"USDT"}]}}'
+                    WHERE seq=1;
+                INSERT INTO v2.projections
+                  SELECT stream_id,1,NULL,
+                    '{"account_ref":"fixture","balances":{"USDT":"90","ETH":"0.4"},"watermark":1}'::json
+                  FROM v2.streams;
+                UPDATE v2.projections SET state_hash=encode(sha256(convert_to(state::text,'UTF8')),'hex');
+                UPDATE v2.messages SET accounting_state_hash=(SELECT state_hash FROM v2.projections)
+                    WHERE seq=1
+            """)
+            def check():
+                return self.client.get(PAGE, {"symbol": "ETHUSDT"})
+
+            page = check()
+            self.assertContains(page, "90 USDT")
+            self.assertContains(page, "0.4 ETH")
+            self.assertContains(page, "Salud del Worker · sin verificar")
+            self.assertFalse(BotControl.objects.exists())
+            cur.execute("UPDATE v2.messages SET recorded_at=now() - interval '1 hour'")
+            self.assertContains(check(), "Saldo V2 no disponible")
+            cur.execute("UPDATE v2.messages SET recorded_at=now()")
+            cur.execute("UPDATE v2.projections SET state_hash=repeat('0',64)")
+            self.assertContains(check(), "Saldo V2 no disponible")
+            cur.execute("UPDATE v2.messages SET accounting_state_hash=repeat('0',64)")
+            self.assertContains(check(), "Saldo V2 no disponible")

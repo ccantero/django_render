@@ -1,6 +1,5 @@
 import re
 from decimal import Decimal
-from uuid import uuid4
 
 from django.db import DatabaseError
 from django.http import JsonResponse
@@ -8,14 +7,16 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from core import trader
+from core import trader, trader_evidence
 from core.views import _client_wants_html
 from dashboard.views import staff_or_superuser_required
 
 
-def _session_key():
-    stream, account = trader.target()
-    return f"buy:{stream}:{account}"
+def _symbol(value):
+    symbol = value.strip().upper()
+    if len(symbol) <= 40 and symbol.endswith("USDT") and symbol[:-4].isalnum():
+        return symbol
+    return ""
 
 
 def _error(request, code, status):
@@ -29,11 +30,25 @@ def _error(request, code, status):
 @require_GET
 def buy(request):
     try:
-        operation = request.session.setdefault(_session_key(), str(uuid4()))
-        result = trader.lookup(request.user.pk, operation)
+        stream, account = trader.target()
+        key = f"buy:{stream}:{account}"
+        result = trader.current(request.user.pk)
+        candidate = trader.next_operation(request.user.pk, result)
+        if result and (not candidate or request.session.get(key) != candidate):
+            operation = result["request_id"]
+        else:
+            operation, result = candidate, None
+        if request.session.get(key) != operation:
+            request.session[key] = operation
     except DatabaseError:
         return _error(request, "journal_unavailable", 503)
-    return render(request, "buy.html", {"request_id": operation, "result": result})
+    check = "symbol" in request.GET
+    symbol = result.get("symbol") if result else _symbol(request.GET.get("symbol", ""))
+    return render(request, "buy.html", {
+        "request_id": operation, "result": result, "stream": stream,
+        "desired": trader_evidence.desired_state(), "symbol": symbol, "check": check,
+        "balances": trader_evidence.balances(symbol, result) if check and symbol else None,
+    })
 
 
 @never_cache
@@ -43,20 +58,21 @@ def submit(request):
     data = request.POST
     operation = data.get("request_id")
     try:
-        key = _session_key()
+        stream, account = trader.target()
+        key = f"buy:{stream}:{account}"
         if not operation or request.session.get(key) != operation:
             return _error(request, "invalid_request_id", 400)
         if data.get("new") == "yes":
-            previous = trader.lookup(request.user.pk, operation)
-            if not previous or previous["status"] not in ("SUCCESS", "FAIL"):
+            previous = trader.current(request.user.pk)
+            candidate = trader.next_operation(request.user.pk, previous)
+            if not previous or previous["request_id"] != operation or not candidate:
                 return _error(request, "unresolved_request", 409)
-            request.session[key] = str(uuid4())
+            request.session[key] = candidate
             return redirect("trader_buy")
 
-        symbol = data.get("symbol", "").strip().upper()
+        symbol = _symbol(data.get("symbol", ""))
         budget = data.get("quote_budget", "").strip()
-        if (data.get("confirm") != "yes" or not symbol.endswith("USDT")
-                or not symbol[:-4].isalnum() or len(symbol) > 40
+        if (data.get("confirm") != "yes" or not symbol
                 or not re.fullmatch(r"[0-9]{1,20}(?:\.[0-9]{1,18})?", budget)
                 or Decimal(budget) <= 0):
             return _error(request, "invalid_buy", 400)
