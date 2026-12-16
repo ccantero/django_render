@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="mx-auto py-4" style="max-width: 32rem; overflow-wrap: anywhere">
+  <a href="{% url 'dashboard' %}#control-seguro">Volver al control</a>
+  <h1 class="h3 mt-3">Compra manual V2</h1>
+  {% if error %}
+    <div class="alert alert-warning">
+      {% if error == 'journal_unavailable' %}
+        No se pudo verificar el diario V2. Si ya enviaste la solicitud, el resultado es incierto.
+        No inicies otra compra.
+      {% elif error == 'invalid_buy' %}
+        Revisá el símbolo, el importe y la confirmación.
+      {% else %}
+        La solicitud no coincide o sigue en curso. Consultá su estado antes de continuar.
+      {% endif %}
+    </div>
+    <a class="btn btn-primary" href="{% url 'trader_buy' %}">Volver a consultar</a>
+  {% else %}
+    <p class="small">Solicitud / operación<br><code>{{ request_id }}</code></p>
+    {% if result %}
+      <h2 class="h5">{{ result.symbol }} · {{ result.quote_budget }} USDT</h2>
+      <p>Publicada · Revisión {{ result.revision }} · <strong>{{ result.status }}</strong></p>
+      {% if result.status == 'SUCCESS' %}
+        <div class="alert alert-success">Compra ejecutada · {{ result.outcome.execution_kind }}</div>
+        <p>Base ejecutada {{ result.outcome.executed_base_quantity }}<br>
+          Importe ejecutado {{ result.outcome.executed_quote_quantity }} USDT</p>
+        <h3 class="h6">Comisiones</h3>
+        {% for fee in result.outcome.fees %}<div>{{ fee.quantity }} {{ fee.asset }}</div>{% empty %}Sin comisiones registradas{% endfor %}
+        <h3 class="h6 mt-3">Movimientos del diario ({{ result.movements|length }}/{{ result.accounting_summary.child_count }})</h3>
+        {% for m in result.movements %}<p>{{ m.reason }} · {{ m.delta }} {{ m.asset }}<br>{{ m.lot_id|default:"" }}</p>{% endfor %}
+      {% elif result.status == 'FAIL' %}
+        <div class="alert alert-danger">Sin ejecución.</div>
+      {% elif result.status == 'UNKNOWN' %}
+        <div class="alert alert-warning">Resultado incierto. Puede haber ejecución. No repitas la compra.</div>
+      {% else %}
+        <div class="alert alert-info">En proceso. La publicación no confirma la compra.</div>
+      {% endif %}
+      {% if result.error_code %}<p>Motivo · {{ result.error_code }} {{ result.reason|default:"" }}</p>{% endif %}
+      {% if result.wait_reason %}<p>Espera · {{ result.wait_reason }}</p>{% endif %}
+      {% if result.order_id %}<p>Orden Binance · {{ result.order_id }}</p>{% endif %}
+      <p><a href="{% url 'trader_status' request_id %}">Ver evidencia JSON</a></p>
+      {% if result.status == 'SUCCESS' or result.status == 'FAIL' %}
+        <form method="post" action="{% url 'trader_submit' %}">{% csrf_token %}
+          <input type="hidden" name="request_id" value="{{ request_id }}">
+          <button class="btn btn-outline-secondary" name="new" value="yes">Preparar otra solicitud</button>
+        </form>
+      {% else %}
+        <a class="btn btn-primary btn-block btn-lg" href="{% url 'trader_buy' %}">Actualizar estado</a>
+      {% endif %}
+    {% else %}
+      <form method="post" action="{% url 'trader_submit' %}" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="request_id" value="{{ request_id }}">
+        <label for="symbol">Símbolo de Binance</label>
+        <input class="form-control form-control-lg mb-3" id="symbol" name="symbol" placeholder="ETHUSDT"
+               autocapitalize="characters" maxlength="40" required>
+        <label for="budget">Presupuesto en USDT</label>
+        <input class="form-control form-control-lg mb-3" id="budget" name="quote_budget"
+               type="number" value="10" step="any" min="0" inputmode="decimal" required>
+        <label class="alert alert-warning d-flex align-items-center">
+          <input class="mr-3" type="checkbox" name="confirm" value="yes" required>
+          Confirmo que esta solicitud puede generar una compra real en Binance.
+        </label>
+        <button type="submit" class="btn btn-primary btn-lg btn-block">Enviar solicitud BUY</button>
+        <p class="small mt-3">El Worker valida y ejecuta. Si se corta la conexión, volvé a esta página para consultar el estado.</p>
+      </form>
+    {% endif %}
+  {% endif %}
+</main>
+{% endblock %}

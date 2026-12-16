@@ -1,13 +1,27 @@
 ---
 doc_id: changelog
-doc_version: 1.1.74
+doc_version: 1.1.75
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-12-16
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-16 - Confirmed external Trader BUY
+
+Type: behavior / contract
+Runtime version: 3.3.0
+Schema version: unknown
+
+Staff and superusers can publish a manual BUY and monitor their own Worker
+revisions. See [setup and mobile acceptance](PWA_BUY.md). No schema or grant
+changes. The journal remains authoritative for V2 settlement.
+
+Django checks, SQLite tests and focused disposable PostgreSQL tests passed.
+The release store read and deduplicated the Django row. The full migration-based
+PostgreSQL harness fails on the base branch too. Live acceptance is pending.
 
 ## 2026-12-04 - Stop tracking local workflow evidence
 
