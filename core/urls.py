@@ -1,7 +1,7 @@
 from django.urls import path
 from django.contrib.auth import views as auth_views
 
-from . import views
+from . import views, trader_views
 from profile import passkeys
 
 urlpatterns = [
@@ -19,6 +19,9 @@ urlpatterns = [
     path('passkeys/authentication/complete/', passkeys.AuthenticationCompleteView.as_view(), name='passkey_authentication_complete'),
     path('passkeys/<int:credential_id>/revoke/', passkeys.revoke, name='passkey_revoke'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
+    path("bot/buy/", trader_views.buy, name="trader_buy"),
+    path("api/traders/submit/", trader_views.submit, name="trader_submit"),
+    path("api/traders/requests/<uuid:operation>/", trader_views.status, name="trader_status"),
     path('bot/status/', views.bot_status, name='bot_status'),
     path('bot/stop/', views.bot_stop, name='bot_stop'),
     path('bot/resume/', views.bot_resume, name='bot_resume'),

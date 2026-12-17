@@ -60,6 +60,10 @@ PORTFOLIO_STATUS_MAX_SNAPSHOTS = env.int('PORTFOLIO_STATUS_MAX_SNAPSHOTS', defau
 # Dedicated bearer secret for the read-only bot diagnostics API. Keep unset to disable access.
 BOT_DIAGNOSTICS_API_TOKEN = env.str('BOT_DIAGNOSTICS_API_TOKEN', default='')
 
+# Explicitly pin the existing Worker timeline on the default connection.
+V2_STREAM_ID = env.str("V2_STREAM_ID", default="")
+V2_ACCOUNT_REF = env.str("V2_ACCOUNT_REF", default="")
+
 # Optional Galeno PDF rate-limit identity. Unset keys on REMOTE_ADDR.
 # The only accepted value is CF-Connecting-IP. Any other value is ignored.
 GALENO_CLIENT_IP_HEADER = env.str('GALENO_CLIENT_IP_HEADER', default='').strip()
@@ -198,7 +202,12 @@ if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
         'options': '-c search_path=django,public'
     }
 
-# default='sqlite:////path-to-my/database.sqlite'
+# A V2 deployment may isolate its journal from the Django control source.
+# No ORM routing or migrations. Tests must never open an environment journal.
+if not RUNNING_TESTS and env.str("V2_JOURNAL_DATABASE_URL", default=""):
+    DATABASES["v2"] = dj_database_url.config(env="V2_JOURNAL_DATABASE_URL")
+    if DATABASES["v2"]["ENGINE"] != "django.db.backends.postgresql":
+        raise ImproperlyConfigured("V2 journal requires PostgreSQL")
 
 
 # Password validation

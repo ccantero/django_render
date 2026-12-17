@@ -1,9 +1,9 @@
 ---
 doc_id: architecture
-doc_version: 1.1.38
+doc_version: 1.1.40
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-11-28
+last_verified_at: 2026-12-16
 source_repo: django_render
 ---
 
@@ -38,6 +38,8 @@ It provides visibility, review, and request workflows over bot-owned database ta
 - Display grouped dust/residual signals with operator guidance.
 - Record manual review state.
 - Create explicit `PENDING` manual correction requests.
+- Publish [confirmed external BUYs](PWA_BUY.md) in the V2 journal and show the originating operator the latest revision and settlement children.
+- The journal holds the current intent across sessions. On demand, read the selected balances and purchase lot from the anchored V2 projection. Treat Worker health and live capacity as unverified without their own evidence.
 
 ### Dashboard non-responsibilities
 
@@ -153,6 +155,7 @@ Bot writes bot.* tables
 Dashboard reads bot.* tables
 Dashboard may insert PENDING manual correction requests
 Bot applies corrections
+Django producer -> v2.streams counter + v2.messages PENDING BuyRequest -> existing V2 Worker
 ```
 
 Use `managed = False` for existing bot-owned tables.
