@@ -206,7 +206,8 @@ def journal_options(options):
     """Bound new connections and every statement, including status and retries."""
     return {
         **options,
-        "options": (options.get("options", "") + " -c statement_timeout=5000 -c lock_timeout=2000").strip(),
+        "options": (options.get("options", "") + " -c statement_timeout=5000 -c lock_timeout=2000"
+                    " -c idle_in_transaction_session_timeout=4000 -c idle_session_timeout=15000").strip(),
         "connect_timeout": 4, "tcp_user_timeout": 8000,
         "keepalives": 1, "keepalives_idle": 5, "keepalives_interval": 2, "keepalives_count": 2,
     }

@@ -3,8 +3,9 @@
 import base64
 import hashlib
 import json
+import socket
 from concurrent.futures import Future
-from threading import BoundedSemaphore, Thread, local
+from threading import BoundedSemaphore, Lock, Thread, local
 from time import monotonic
 from datetime import UTC, timedelta
 from uuid import UUID, uuid4, uuid5
@@ -34,17 +35,50 @@ def _check_deadline():
         raise DatabaseError("journal deadline reached")
 
 
+class _JournalSocket:
+    """Hold a duplicate descriptor so expiry cannot touch a reused connection."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.sock = None
+
+    def attach(self, db):
+        if self.sock is not None:
+            return
+        db.ensure_connection()
+        with self.lock:
+            _check_deadline()
+            try:
+                self.sock = socket.fromfd(db.connection.fileno(), socket.AF_INET, socket.SOCK_STREAM)
+            except (OSError, ValueError) as exc:
+                raise DatabaseError("journal socket unavailable") from exc
+
+    def close(self, *, interrupt=False):
+        with self.lock:
+            if self.sock is not None:
+                try:
+                    if interrupt:
+                        self.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The server may already have terminated this session.
+                finally:
+                    self.sock.close()
+                    self.sock = None
+
+
 def bounded(call, *args):
     if "v2" not in connections:
         return call(*args)  # Local SQLite or guarded disposable test settings.
     if not _JOURNAL_SLOTS.acquire(blocking=False):
         raise DatabaseError("journal busy")
     result = Future()
+    handle = _JournalSocket()
     deadline = monotonic() + _JOURNAL_SECONDS
 
     def invoke():
         try:
             _local.deadline = deadline
+            _local.handle = handle
             _check_deadline()
             result.set_result(call(*args))
         except Exception as exc:
@@ -53,6 +87,7 @@ def bounded(call, *args):
             try:
                 connections["v2"].close()
             finally:
+                handle.close()
                 _JOURNAL_SLOTS.release()
 
     try:
@@ -63,11 +98,15 @@ def bounded(call, *args):
     try:
         return result.result(timeout=max(0, deadline - monotonic()))
     except TimeoutError as exc:
+        handle.close(interrupt=True)
         raise DatabaseError("journal deadline reached") from exc
 
 
 def _journal():
-    return connections["v2" if "v2" in connections else "default"]
+    db = connections["v2" if "v2" in connections else "default"]
+    if hasattr(_local, "handle"):
+        _local.handle.attach(db)
+    return db
 
 
 def target():
@@ -222,6 +261,11 @@ def publish(owner, operation, symbol, budget):
     stream, account = target()
     connection = _journal()
     with transaction.atomic(using=connection.alias), connection.cursor() as cur:
+        # PostgreSQL 16 bounds each statement and the gaps between them.
+        # PostgreSQL 17 adds a native whole-transaction server deadline.
+        if connection.pg_version >= 170000:
+            cur.execute("SET LOCAL transaction_timeout = '10s'")
+        cur.execute("SET LOCAL idle_in_transaction_session_timeout = '4s'")
         cur.execute("SET LOCAL statement_timeout = '5s'")
         cur.execute("SET LOCAL lock_timeout = '2s'")
         if existing := replay():

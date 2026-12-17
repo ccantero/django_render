@@ -12,12 +12,11 @@ from core.models import BotControl
 
 
 def desired_state():
-    # BotControl.get_solo() can create a row. Evidence reads must not do that.
     try:
-        paused = BotControl.objects.filter(pk=1).values_list("is_paused", flat=True).first()
+        control = BotControl.get_solo()
     except DatabaseError:
         return None
-    return None if paused is None else ("PAUSE" if paused else "RUN")
+    return None if control is None else ("PAUSE" if control.is_paused else "RUN")
 
 
 def balances(symbol, result):
@@ -115,7 +114,7 @@ def verified_receipt(row, value, global_buy):
         completed = datetime.fromisoformat(data['completed_at'])
         if completed > recorded or now - completed >= timedelta(seconds=60):
             return None
-        if (data['request'] != value or data['version'] != 1 or type(data['version']) is not int
+        if (data['request'] != value or data['version'] != 2 or type(data['version']) is not int
                 or data['kind'] != 'V2_RUNTIME'
                 or not re.fullmatch('[a-f0-9]{40}', data['release'])
                 or data['inventory'] not in ('matched', 'mismatch', 'deferred', None)
@@ -146,7 +145,7 @@ def verified_receipt(row, value, global_buy):
             updated = global_buy.updated_at
             observed = datetime.fromisoformat(data['global_observed_at'])
             version = (updated - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
-            global_matches = (data['global_version'] == version and updated <= observed <= recorded
+            global_matches = (data['global_version'] == version and updated <= observed <= completed
                               and now - observed <= timedelta(seconds=60)
                               and data['global_state'] == ('PAUSE' if global_buy.is_paused else 'RUN'))
             if global_matches:

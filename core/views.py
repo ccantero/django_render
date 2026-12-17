@@ -182,7 +182,7 @@ def _submitted_reason(request):
 
 
 def _apply_control(request, *, paused):
-	control = BotControl.get_solo()
+	control, _ = BotControl.objects.get_or_create(pk=1, defaults={"is_paused": True})
 	control.is_paused = paused
 	control.reason = _submitted_reason(request)
 	control.updated_by = request.user
@@ -210,7 +210,12 @@ def _control_response(request, control, *, message):
 @staff_or_superuser_required
 @require_GET
 def bot_status(request):
-	control = BotControl.get_solo()
+	try:
+		control = BotControl.get_solo()
+	except DatabaseError:
+		control = None
+	if control is None:
+		return JsonResponse({"error": "control_unavailable"}, status=503)
 	return JsonResponse(bot_control_payload(control))
 
 

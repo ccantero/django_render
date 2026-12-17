@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.77
+doc_version: 1.1.78
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-17
@@ -8,6 +8,14 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-17 - Coordinated control review corrections
+
+Require version 2 evidence from a serialized Worker observation. Reserve
+unresolved BUY exposure and canonicalize the stream. Bound control and
+journal stalls, reject stale ON confirmations and keep global control reads
+side-effect free. No V2 schema or accounting change. Keep PAUSE through
+transition and obtain fresh evidence before acceptance.
 
 ## 2026-12-17 - 3.4.0 Independent Trader control and V2 evidence
 

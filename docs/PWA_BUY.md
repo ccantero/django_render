@@ -1,6 +1,6 @@
 ---
 doc_id: pwa-buy
-doc_version: 1.1.1
+doc_version: 1.1.2
 schema_version: unknown
 runtime_min_version: 3.4.0
 last_verified_at: 2026-12-17
@@ -112,8 +112,14 @@ market data, admission, execution, recovery and accounting.
 ## Journal availability
 
 The v2 alias sets 4 s connect, 5 s statement, 2 s lock and 8 s TCP user
-timeouts plus keepalives. Each journal call has a 12 s caller deadline,
-including DNS and silent peers. A balance request may perform two calls.
+timeouts plus keepalives. PostgreSQL 16 limits active statements and
+terminates a transaction idle for 4 s even if a client never receives the
+lock reply. Idle sessions expire after 15 s. Each journal call has a 12 s
+caller deadline, including DNS and silent peers. The caller shuts down the
+operation's socket on expiry so the driver can unwind. PostgreSQL 16 has
+no native transaction_timeout. Publication uses a finite sequence of
+bounded queries, deadline checks and socket interruption. PostgreSQL 17+
+also applies a 10 s transaction_timeout for publication. A balance request may perform two calls.
 At most two calls per web process run concurrently. Stalled calls occupy
 their slots until the driver returns. Further calls fail closed without a
 queue. Login, dashboards and PAUSE retain their own connection. A deadline
@@ -122,17 +128,26 @@ does not prove rollback. Recover the original UUID after ambiguous commit.
 ## What the phone can establish
 
 Control seguro links to the staff-only, CSRF-protected /bot/internal-buy/.
-Solicitar ON/OFF persists a request. ON requires explicit confirmation. Pedir evidencia nueva rotates its UUID
+Solicitar ON/OFF persists a request. ON requires explicit confirmation
+for the displayed generation and canonical stream. On 409 reload and
+verify the latest intent before deciding whether to authorize ON again.
+Pedir evidencia nueva rotates its UUID
 while retaining the locked mode and selecting an optional pair. Consultar
 reads without writing. Applied requires a matching new-runtime receipt
 at the current tip within 60 seconds, including Worker completion. New
 journal events invalidate the cut on recheck. Refresh before acting.
 A slow turn may still publish before acknowledgement. The producer
 serializes acknowledgement after the turn and a further Worker cycle.
-Global observed state matches its own row version. Actual admission uses
-the Worker's independent check and the operation's applied version.
+The Worker samples the global row on the dispatch thread after earlier
+attempts finish. Only a current version 2 receipt matching the requested
+PAUSE version shows **PAUSE efectiva**. A prior RUN attempt can finish
+before that point. A version 1 receipt cannot prove effective PAUSE.
+Already admitted orders still execute or recover. GET never creates a
+missing control. A missing row gives status 503. Initialize it through
+an authorized confirmed PAUSE. The ORM default is paused. Only explicit
+authenticated resume requests RUN.
 
-The displayed capacity is a lower bound, reserving unpriced holdings.
+The displayed capacity is a lower bound, reserving unpriced holdings and unresolved BUY assets.
 Optional signed Spot free USDT has a separate timestamp and disappears
 on stale data, changed economic cut or unresolved execution. Check Binance
 Spot directly. A completed cycle is point-in-time evidence. It does not
@@ -163,7 +178,10 @@ per-symbol re-entry cooldown for ordinary BUYs. Venue backoff is separate.
 ## Coordinated release and rollback
 
 1. Obtain owner approval for both reviewed, merged main SHAs, the target
-   account and a maintenance window. Record full SHAs, previous releases and
+   account and a maintenance window. Check the global singleton throughout
+   the transition. Older releases cannot attest effective PAUSE. Use the
+   existing guarded maintenance procedure and reconcile earlier attempts.
+   Record full SHAs, previous releases and
    rollback owners. Keep **Control seguro → PAUSE** in effect throughout.
    Verify the actual global row and operator access. Resolve any admitted
    orders through normal recovery. Exclude other operators, launchers and
@@ -230,7 +248,7 @@ before any new acceptance. Missing, stale or mismatched evidence blocks it.
    use **Pedir evidencia nueva** and **Consultar**. Require the approved
    SHA, matching inventory, advancing completed Worker cycles on repeated
    fresh observations, no suspension and no unresolved incident.
-2. Keep global BUY paused. Verify requested and observed PAUSE. After any
+2. Keep global BUY paused. Verify requested PAUSE and **PAUSE efectiva**. After any
    global change request new evidence. Never rely on elapsed time.
 3. **Solicitar OFF**, then **Consultar** until **Aplicado · OFF** for this
    request. If evidence expires or the journal moves, request a fresh cut.
@@ -261,7 +279,7 @@ before any new acceptance. Missing, stale or mismatched evidence blocks it.
     other fee movements and accounting deltas. Refresh runtime evidence
     and **Consultar saldo V2**. Reconcile remaining lot, position, active
     lots, journal cash and intervening movements against the pre-trade cut.
-11. Restore global PAUSE and verify it with new evidence.
+11. Restore global PAUSE and require **PAUSE efectiva** with new evidence.
 12. While paused request ON and verify applied ON and observed PAUSE.
 13. Resume automatic trading only with separate owner authorization.
 

@@ -3,7 +3,8 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -107,6 +108,12 @@ def status(request, operation):
     return JsonResponse(result)
 
 
+def _on_token(operator, stream, setting):
+    # A missing row and every stored generation have distinct authorizations.
+    generation = 'missing' if setting is None else 'present:' + setting.value
+    return salted_hmac('internal-buy-on', f'{operator}:{stream}:{generation}', algorithm='sha256').hexdigest()
+
+
 @never_cache
 @staff_or_superuser_required
 @require_http_methods(["GET", "POST"])
@@ -126,17 +133,30 @@ def internal_buy(request):
                 return HttpResponseBadRequest()
             with transaction.atomic():
                 existing = AppSetting.objects.select_for_update().filter(key=key).first()
+                if action == 'ON' and not constant_time_compare(
+                        request.POST.get('on_token', ''), _on_token(request.user.pk, stream, existing)):
+                    return HttpResponse('Control actualizado. Volvé a verificar y confirmar.', status=409)
+                initial_on = action == 'ON' and existing is None
                 if action == 'refresh':
                     if not existing or not _internal_state(existing.value):
                         return HttpResponse(status=409)
                     action = _internal_state(existing.value)
-                AppSetting.objects.update_or_create(
-                    key=key, defaults=dict(value=f'{action}:{uuid4()}:{symbol}',
-                                           description=f'V2 internal BUY · operator {request.user.pk}'))
+                values = dict(value=f'{action}:{uuid4()}:{symbol}',
+                              description=f'V2 internal BUY · operator {request.user.pk}')
+                if initial_on:
+                    # An absent row cannot be locked. Never overwrite a concurrent first OFF.
+                    try:
+                        with transaction.atomic():
+                            AppSetting.objects.create(key=key, **values)
+                    except IntegrityError:
+                        return HttpResponse('Control actualizado. Volvé a verificar y confirmar.', status=409)
+                else:
+                    AppSetting.objects.update_or_create(key=key, defaults=values)
             return redirect('internal_buy')
 
         setting = AppSetting.objects.filter(key=key).first()
-        global_buy = BotControl.objects.filter(pk=1).first()
+        context['on_token'] = _on_token(request.user.pk, stream, setting)
+        global_buy = BotControl.get_solo()
         context['global_buy'] = global_buy
         if setting and (state := _internal_state(setting.value)):
             context.update(state=state, changed=setting.updated_at, symbol=setting.value.split(':')[2])

@@ -11,6 +11,7 @@
     <button name="action" value="OFF" class="btn btn-outline-danger">Solicitar OFF</button>
   </form>
   <form method="post" class="mb-3">{% csrf_token %}
+    <input type="hidden" name="on_token" value="{{ on_token }}">
     <label class="d-block mb-2">
       <input type="checkbox" name="confirm" value="yes" required>
       Confirmo que quiero permitir compras automáticas cuando BUY global esté en RUN.
@@ -30,7 +31,7 @@
   {% if receipt %}
     <div class="border rounded p-3 mb-3" id="runtime-evidence">
       <strong>Aplicado · {{ state }}</strong> al {{ receipt.recorded|date:"c" }} · secuencia {{ receipt.seq }}
-      <p>Global observado · {% if receipt.global_matches %}{{ receipt.global_state }} · {{ receipt.global_observed_at }}{% else %}sin verificar o pendiente{% endif %}</p>
+      <p>Global observado · {% if receipt.global_matches %}{{ receipt.global_state }} · {{ receipt.global_observed_at }} · {% if receipt.global_state == "PAUSE" %}PAUSE efectiva{% else %}RUN verificado{% endif %} por el Worker{% else %}sin verificar o pendiente{% endif %}</p>
       <p>Worker · ciclo {{ receipt.worker_cycle }} completado {{ receipt.completed_at }}<br>
         Versión · <code>{{ receipt.release }}</code><br>Inventario al inicio · {{ receipt.inventory|default:"sin verificar" }}<br>
         Suspensión de Binance · {{ receipt.suspended|yesno:"sí,no" }}</p>

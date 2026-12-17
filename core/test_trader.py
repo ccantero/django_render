@@ -17,6 +17,53 @@ PAGE = "/bot/buy/"
 SUBMIT = "/api/traders/submit/"
 
 
+class SilentPostgres:
+    """Forward a disposable PostgreSQL session, suppress replies after one SQL command."""
+
+    def __init__(self, port, command):
+        import socket
+        from threading import Event, Thread
+
+        self.command = command
+        self.port = int(port)
+        self.server = socket.create_server(('127.0.0.1', 0))
+        self.server.settimeout(10)
+        self.address = self.server.getsockname()
+        self.hit, self.done = Event(), Event()
+        self.thread = Thread(target=self.forward, daemon=True)
+
+    def forward(self):
+        import socket
+        from select import select
+
+        with self.server.accept()[0] as client, socket.create_connection(('127.0.0.1', self.port)) as db:
+            while not self.done.is_set():
+                ready, _, _ = select([client, db], [], [], .1)
+                for src in ready:
+                    chunk = src.recv(65536)
+                    if not chunk:
+                        return
+                    if src is client:
+                        db.sendall(chunk)
+                        if self.command in chunk:
+                            db.recv(65536)  # Server completed the statement. Suppress its reply.
+                            self.hit.set()
+                            # Even if the server closes its end, keep the client TCP peer silent.
+                            self.done.wait(20)
+                            return
+                    else:
+                        client.sendall(chunk)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.done.set()
+        self.thread.join(3)
+        self.server.close()
+
+
 def status_url(operation):
     return f"/api/traders/requests/{operation}/"
 
@@ -165,6 +212,77 @@ class BuyJournal(TransactionTestCase):
         client = Client()
         client.force_login(self.user)
         return client
+
+    def test_silent_postgres_releases_stream_and_recovers_commit(self):
+        from threading import Event
+        from time import monotonic
+        from django_render.settings import journal_options
+        from core import trader
+
+        class JournalConnections(dict):
+            def __getitem__(self, alias):
+                return connections['default']  # Each journal thread has its own disposable connection.
+
+        def publish():
+            db = connections['default']
+            options = journal_options(dict(db.settings_dict['OPTIONS'], sslmode='disable'))
+            db.settings_dict = dict(db.settings_dict, HOST='127.0.0.1', PORT=proxy.address[1], OPTIONS=options)
+            db.close()
+            try:
+                return trader.publish(self.user.pk, self.op, 'ETHUSDT', '10')
+            finally:
+                returned.set()
+
+        for command in (b'FOR UPDATE', b'COMMIT'):
+            returned = Event()
+            with SilentPostgres(connection.settings_dict['PORT'], command) as proxy, \
+                    patch.object(trader, 'connections', JournalConnections(v2=True)), \
+                    patch.object(trader, '_JOURNAL_SECONDS', 6), ThreadPoolExecutor(1) as pool:
+                failed = pool.submit(trader.bounded, publish)
+                self.assertTrue(proxy.hit.wait(3))
+                start = monotonic()
+                with connection.cursor() as cur:
+                    # A separate backend must acquire the exact stream while the peer is still silent.
+                    from django.db import transaction
+                    with transaction.atomic():
+                        cur.execute("SET LOCAL lock_timeout = '5500ms'")
+                        cur.execute("SELECT next_seq FROM v2.streams WHERE stream_id=%s FOR UPDATE", [STREAM])
+                        self.assertEqual(cur.fetchone()[0], 5 if command == b'FOR UPDATE' else 6)
+                if command == b'FOR UPDATE':
+                    self.assertGreater(monotonic() - start, 3)
+                with self.assertRaises(DatabaseError):
+                    failed.result(timeout=8)
+                self.assertTrue(returned.wait(6))  # Allow a bounded Django autocommit reset.
+            if command == b'FOR UPDATE':
+                self.assertIsNone(trader.current(self.user.pk))
+        self.assertEqual(trader.current(self.user.pk)['seq'], 5)
+        self.assertEqual(trader.publish(self.user.pk, self.op, 'ETHUSDT', '10')['seq'], 5)
+        with connection.cursor() as cur:
+            cur.execute('SELECT count(*) FROM v2.messages WHERE revision=1')
+            self.assertEqual(cur.fetchone()[0], 1)
+
+    def test_concurrent_off_wins_over_displayed_on(self):
+        from core.models import AppSetting
+
+        url = '/bot/internal-buy/'
+        clients = [self.client, self.login_again()]
+        for _ in range(2):  # First missing, then already provisioned.
+            form = dict(action='ON', confirm='yes', on_token=self.client.get(url).context['on_token'])
+            barrier = Barrier(2)
+
+            def write(index):
+                try:
+                    barrier.wait(timeout=4)
+                    return clients[index].post(url, form if index else {'action': 'OFF'}).status_code
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(2) as pool:
+                off, on = pool.map(write, (0, 1))
+            self.assertEqual(off, 302)
+            self.assertIn(on, (302, 409))
+            self.assertTrue(AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value.startswith('OFF:'))
+            self.assertEqual(self.client.post(url, form).status_code, 409)
 
     def test_current_ack_superseded_by_new_publication(self):
         import json
@@ -428,8 +546,43 @@ class InternalControl(TestCase):
         self.assertTrue(self.global_buy.is_paused)
         self.assertEqual(self.client.post(self.url, {'action': 'ON'}).status_code, 400)
         self.assertEqual(AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value, changed)
-        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes'}).status_code, 302)
+        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes'}).status_code, 409)
+        with patch('core.trader_evidence.runtime_receipt', return_value=None):
+            token = self.client.get(self.url).context['on_token']
+        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes', 'on_token': token}).status_code, 302)
         self.assertContains(self.client.get(self.url), 'Solicitado · ON')
+
+    def test_on_cannot_replay_after_applied_off(self):
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        self.global_buy.is_paused = False
+        self.global_buy.save()
+        form = dict(action='ON', confirm='yes', on_token=self.client.get(self.url).context['on_token'])
+        with override_settings(V2_STREAM_ID=str(uuid4())):
+            self.assertEqual(self.client.post(self.url, form).status_code, 409)
+        self.assertEqual(self.client.post(self.url, form).status_code, 302)
+        self.assertEqual(self.client.post(self.url, form).status_code, 409)
+        self.client.post(self.url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        setting = AppSetting.objects.get(key='v2.internal_buy.' + STREAM)
+        now = timezone.now()
+        data = dict(receipt_data(setting.value, self.global_buy, now), global_state='RUN')
+        with patch('core.trader_evidence.runtime_receipt', return_value=(data, now, 10, now)) as read:
+            self.assertContains(self.client.get(self.url), 'Aplicado · OFF')
+            self.assertEqual(self.client.post(self.url, form).status_code, 409)
+            self.assertContains(self.client.get(self.url), 'Aplicado · OFF')
+            read.return_value = (dict(data, version=1), now, 10, now)
+            self.assertNotContains(self.client.get(self.url), 'Aplicado · OFF')
+        self.assertEqual(AppSetting.objects.get(pk=setting.pk).value, setting.value)
+
+    def test_missing_global_reads_never_initialize_run(self):
+        from dashboard.dashboard_read_model import _get_bot_control
+
+        self.global_buy.delete()
+        self.assertIsNone(_get_bot_control())
+        self.assertEqual(self.client.get('/bot/status/').status_code, 503)
+        self.assertFalse(BotControl.objects.exists())
+        self.assertTrue(BotControl().is_paused)
 
     def test_journal_deadlines(self):
         from django_render.settings import journal_options
@@ -439,6 +592,8 @@ class InternalControl(TestCase):
         self.assertLessEqual(opts['connect_timeout'], 5)
         self.assertIn('statement_timeout=5000', opts['options'])
         self.assertIn('lock_timeout=2000', opts['options'])
+        self.assertIn('idle_in_transaction_session_timeout=4000', opts['options'])
+        self.assertIn("idle_session_timeout=15000", opts["options"])
         self.assertIn('search_path=django,public', opts['options'])
         self.assertLessEqual(opts['tcp_user_timeout'], 8000)
 
@@ -496,7 +651,7 @@ class InternalControl(TestCase):
 def receipt_data(value, control, now):
     from datetime import timedelta
 
-    return dict(kind='V2_RUNTIME', version=1, request=value, release='a' * 40,
+    return dict(kind='V2_RUNTIME', version=2, request=value, release='a' * 40,
                 inventory='matched', worker_cycle=5, completed_at=now.isoformat(),
                 suspended=False, global_state='PAUSE', global_observed_at=now.isoformat(),
                 global_version=(control.updated_at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1),
