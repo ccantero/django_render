@@ -1,13 +1,20 @@
 ---
 doc_id: changelog
-doc_version: 1.1.76
+doc_version: 1.1.77
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-16
+last_verified_at: 2026-12-17
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-17 - 3.4.0 Independent Trader control and V2 evidence
+
+Add staff-only internal ON/OFF with distinct requested and observed state,
+on-demand journal and Worker evidence and bounded journal calls. Preserve
+manual BUY recovery and global controls. See the [joint runbook](PWA_BUY.md).
+No database migration. Production connectivity and acceptance remain open.
 
 ## 2026-12-16 - Confirmed external Trader BUY
 

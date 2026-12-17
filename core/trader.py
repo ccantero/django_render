@@ -3,6 +3,9 @@
 import base64
 import hashlib
 import json
+from concurrent.futures import Future
+from threading import BoundedSemaphore, Thread, local
+from time import monotonic
 from datetime import UTC, timedelta
 from uuid import UUID, uuid4, uuid5
 
@@ -16,6 +19,51 @@ TTL = 60
 
 class Conflict(Exception):
     pass
+
+
+# Server-side deadlines cannot interrupt a silent TCP peer or DNS stall.
+# Never queue work behind a stalled connection. One isolated connection per
+# invocation, bounded even if the driver is stuck. A lost commit is ambiguous.
+_JOURNAL_SLOTS = BoundedSemaphore(2)
+_JOURNAL_SECONDS = 12
+_local = local()
+
+
+def _check_deadline():
+    if monotonic() >= getattr(_local, "deadline", float("inf")):
+        raise DatabaseError("journal deadline reached")
+
+
+def bounded(call, *args):
+    if "v2" not in connections:
+        return call(*args)  # Local SQLite or guarded disposable test settings.
+    if not _JOURNAL_SLOTS.acquire(blocking=False):
+        raise DatabaseError("journal busy")
+    result = Future()
+    deadline = monotonic() + _JOURNAL_SECONDS
+
+    def invoke():
+        try:
+            _local.deadline = deadline
+            _check_deadline()
+            result.set_result(call(*args))
+        except Exception as exc:
+            result.set_exception(exc)
+        finally:
+            try:
+                connections["v2"].close()
+            finally:
+                _JOURNAL_SLOTS.release()
+
+    try:
+        Thread(target=invoke, daemon=True, name="v2-journal").start()
+    except RuntimeError as exc:
+        _JOURNAL_SLOTS.release()
+        raise DatabaseError("journal unavailable") from exc
+    try:
+        return result.result(timeout=max(0, deadline - monotonic()))
+    except TimeoutError as exc:
+        raise DatabaseError("journal deadline reached") from exc
 
 
 def _journal():
@@ -203,6 +251,7 @@ def publish(owner, operation, symbol, budget):
         if operation != next_operation(owner, current(owner)):
             raise Conflict
 
+        _check_deadline()
         payload, digest = _payload(account, owner, operation, symbol, budget, now, watermark)
         cur.execute("""
             INSERT INTO v2.messages
@@ -218,4 +267,5 @@ def publish(owner, operation, symbol, budget):
         result = lookup(owner, operation)
         if result is None:
             raise DatabaseError("Missing publication")
+        _check_deadline()
         return result

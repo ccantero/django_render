@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load l10n %}
+{% block content %}
+<main class="mx-auto py-4" style="max-width:32rem;overflow-wrap:anywhere">
+  <a href="{% url 'dashboard' %}#control-seguro">Control seguro · PAUSE / RUN</a>
+  <h1 class="h3 mt-3">Trader interno · BUY</h1>
+  <p>BUY global solicitado · {% if global_buy %}{% if global_buy.is_paused %}PAUSE{% else %}RUN{% endif %} · {{ global_buy.updated_at|date:"c" }}{% else %}sin datos{% endif %}</p>
+  <p>Solicitado · {{ state|default:"Sin configurar" }} {% if changed %}· {{ changed|date:"c" }}{% endif %}</p>
+  <p>OFF detiene nuevas decisiones automáticas. Las solicitudes anteriores siguen en el diario. ON permite compras automáticas cuando el control global está en RUN.</p>
+  <form method="post" class="mb-3">{% csrf_token %}
+    <button name="action" value="OFF" class="btn btn-outline-danger">Solicitar OFF</button>
+  </form>
+  <form method="post" class="mb-3">{% csrf_token %}
+    <label class="d-block mb-2">
+      <input type="checkbox" name="confirm" value="yes" required>
+      Confirmo que quiero permitir compras automáticas cuando BUY global esté en RUN.
+    </label>
+    <button name="action" value="ON" class="btn btn-outline-primary">Solicitar ON</button>
+  </form>
+  <h2 class="h5">Evidencia V2</h2>
+  <small>Diario · {{ stream|default:"sin verificar" }}</small>
+  {% if state %}
+  <form method="post" class="my-3">{% csrf_token %}
+    <label for="pair">Verificar par USDT (opcional)</label>
+    <input class="form-control" id="pair" name="symbol" maxlength="40" value="{{ symbol }}" autocapitalize="characters">
+    <button class="btn btn-primary mt-2" name="action" value="refresh">Pedir evidencia nueva</button>
+    <a class="btn btn-link mt-2" href="{% url 'internal_buy' %}">Consultar</a>
+  </form>
+  {% endif %}
+  {% if receipt %}
+    <div class="border rounded p-3 mb-3" id="runtime-evidence">
+      <strong>Aplicado · {{ state }}</strong> al {{ receipt.recorded|date:"c" }} · secuencia {{ receipt.seq }}
+      <p>Global observado · {% if receipt.global_matches %}{{ receipt.global_state }} · {{ receipt.global_observed_at }}{% else %}sin verificar o pendiente{% endif %}</p>
+      <p>Worker · ciclo {{ receipt.worker_cycle }} completado {{ receipt.completed_at }}<br>
+        Versión · <code>{{ receipt.release }}</code><br>Inventario al inicio · {{ receipt.inventory|default:"sin verificar" }}<br>
+        Suspensión de Binance · {{ receipt.suspended|yesno:"sí,no" }}</p>
+      {% if receipt.suspended or receipt.inventory != "matched" or not receipt.global_matches %}
+        <p class="alert alert-warning">No avanzar. Revisá control, inventario y suspensión.</p>
+      {% endif %}
+      <p>BUY pendientes · {{ receipt.pending_buy_count }}<br>
+        BUY SUBMITTING o UNKNOWN · {{ receipt.submitting_or_unknown_buy_count }}<br>
+        Todas las operaciones · {{ receipt.submitting_count }} SUBMITTING · {{ receipt.unknown_count }} UNKNOWN<br>
+        Compromisos USDT · {{ receipt.commitments }}</p>
+      {% if receipt.pending_buy_count or receipt.submitting_count or receipt.unknown_count or receipt.commitments != "0" %}
+        <p class="alert alert-warning">Hay solicitudes o compromisos pendientes. No avanzar.</p>
+      {% endif %}
+      <p>Cupos libres conservadores · {{ receipt.free_slots }} de {{ receipt.max_positions }}<br>
+        Sin valoración · {{ receipt.unpriced }} (reservados)<br>
+        Activos con posición · {{ receipt.positions }} · lotes activos {{ receipt.active_lots }}<br>
+        Diario · {{ receipt.journal_usdt }} USDT · corte {{ receipt.anchor }}<br>
+        Binance libre · {% if receipt.exchange %}{{ receipt.exchange.free }} USDT al {{ receipt.exchange.at }}{% else %}sin dato vigente. Verificá en Binance Spot.{% endif %}</p>
+      {% if symbol %}
+        <p>{{ symbol }} · universo BUY revisado · {{ receipt.reviewed|yesno:"sí,no" }}<br>
+          {% if receipt.asset %}Exposición bloqueante · {{ receipt.blocked|yesno:"sí,no" }}<br>
+            Saldo neto {{ receipt.asset }} · {{ receipt.quantity|default_if_none:"sin registro" }}{% endif %}</p>
+      {% endif %}
+      <small>Foto puntual válida hasta 60 s si el diario y los controles no cambian. Volvé a consultar antes de operar. El Worker decide admisión, filtros y comisiones.</small>
+    </div>
+    <p hidden id="runtime-expired" class="alert alert-warning">Evidencia vencida. Pedí evidencia nueva.</p>
+    <script>
+      (() => {
+        const expire = () => {
+          document.getElementById("runtime-evidence").hidden = true
+          document.getElementById("runtime-expired").hidden = false
+        }
+        setTimeout(expire, Math.max(0, {{ receipt.remaining_ms|unlocalize }} - performance.now()))
+        window.addEventListener("pagehide", expire)
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) expire()
+        })
+      })()
+    </script>
+  {% else %}
+    <p class="alert alert-warning">Sin evidencia vigente. {% if pending %}Aplicación pendiente o diario actualizado. Consultá o pedí evidencia nueva.{% elif invalid %}Evidencia vencida o inválida.{% else %}Control o diario no disponible.{% endif %} No avanzar.</p>
+  {% endif %}
+  <a href="{% url 'trader_buy' %}">Compra manual V2</a>
+</main>
+{% endblock %}

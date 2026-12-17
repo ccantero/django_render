@@ -166,6 +166,31 @@ class BuyJournal(TransactionTestCase):
         client.force_login(self.user)
         return client
 
+    def test_current_ack_superseded_by_new_publication(self):
+        import json
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        url = '/bot/internal-buy/'
+        control = BotControl.objects.create(pk=1, is_paused=True)
+        self.client.post(url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        value = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertNotContains(self.client.get(url), 'Aplicado · OFF')
+        now = timezone.now()
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO v2.messages (stream_id,account_ref,seq,type,payload,recorded_at)
+                VALUES (%s,'fixture',5,'Reconciliation',%s,%s)
+            """, [STREAM, json.dumps(receipt_data(value, control, now)), now])
+            cur.execute('UPDATE v2.streams SET next_seq=6')
+        page = self.client.get(url)
+        self.assertContains(page, 'Aplicado · OFF')
+        self.assertContains(page, 'BUY pendientes · 0')
+        self.assertContains(page, 'sin dato vigente')
+        self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 202)
+        self.assertNotContains(self.client.get(url), 'Aplicado · OFF')
+        self.assertEqual(self.client.post(SUBMIT, self.data).json()['status'], 'PENDING')
+
     def test_lost_response_and_session_recover_current_intent(self):
         self.client.post(SUBMIT, self.data)  # discard response
         fresh = self.login_again()
@@ -360,3 +385,122 @@ class BuyJournal(TransactionTestCase):
             self.assertContains(check(), "Saldo V2 no disponible")
             cur.execute("UPDATE v2.messages SET accounting_state_hash=repeat('0',64)")
             self.assertContains(check(), "Saldo V2 no disponible")
+
+
+@TARGET
+class InternalControl(TestCase):
+    url = '/bot/internal-buy/'
+
+    def setUp(self):
+        self.owner = operator()
+        self.client.force_login(self.owner)
+        self.global_buy = BotControl.objects.create(pk=1, is_paused=True)
+
+    def test_auth_csrf_and_method(self):
+        self.assertEqual(Client().post(self.url).status_code, 302)
+        locked = Client(enforce_csrf_checks=True)
+        locked.force_login(self.owner)
+        self.assertEqual(locked.post(self.url, {'action': 'OFF'}).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {'action': 'bad'}).status_code, 400)
+        self.client.force_login(operator("reader@example.org", staff=False))
+        self.assertEqual(self.client.post(self.url, {'action': 'ON'}).status_code, 403)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_no_implicit_run_or_ack(self):
+        from core.models import AppSetting
+
+        self.assertContains(self.client.get(self.url), 'Sin configurar')
+        self.assertEqual(self.client.post(self.url, {'action': 'refresh'}).status_code, 409)
+        self.assertEqual(self.client.post(self.url, {'action': 'OFF'}).status_code, 302)
+        first = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertTrue(first.startswith('OFF:'))
+        with patch('core.trader._journal', side_effect=DatabaseError):
+            page = self.client.get(self.url)
+            self.assertContains(page, 'Solicitado · OFF')
+            self.assertContains(page, 'Sin evidencia')
+            self.assertNotContains(page, 'Aplicado · OFF')
+            self.assertEqual(self.client.get(PAGE).status_code, 503)
+        self.client.post(self.url, {'action': 'refresh', 'symbol': 'ETHUSDT'})
+        changed = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertNotEqual(first, changed)
+        self.assertTrue(changed.startswith('OFF:') and changed.endswith(':ETHUSDT'))
+        self.global_buy.refresh_from_db()
+        self.assertTrue(self.global_buy.is_paused)
+        self.assertEqual(self.client.post(self.url, {'action': 'ON'}).status_code, 400)
+        self.assertEqual(AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value, changed)
+        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes'}).status_code, 302)
+        self.assertContains(self.client.get(self.url), 'Solicitado · ON')
+
+    def test_journal_deadlines(self):
+        from django_render.settings import journal_options
+
+        opts = journal_options({'sslmode': 'require', 'options': '-c search_path=django,public'})
+        self.assertEqual(opts['sslmode'], 'require')
+        self.assertLessEqual(opts['connect_timeout'], 5)
+        self.assertIn('statement_timeout=5000', opts['options'])
+        self.assertIn('lock_timeout=2000', opts['options'])
+        self.assertIn('search_path=django,public', opts['options'])
+        self.assertLessEqual(opts['tcp_user_timeout'], 8000)
+
+    def test_bounded_stall_is_ambiguous_and_never_queues_more_work(self):
+        from threading import Event
+        from unittest.mock import Mock
+        from core import trader
+
+        close = Event()
+        release = Event()
+        connection_stub = Mock()
+        connection_stub.close.side_effect = close.set
+        late = []
+
+        def stalled():
+            release.wait(2)
+            trader._check_deadline()
+            late.append(True)
+
+        with patch.object(trader, 'connections', {'v2': connection_stub}), \
+                patch.object(trader, '_JOURNAL_SECONDS', 0.05):
+            try:
+                with self.assertRaises(DatabaseError):
+                    trader.bounded(stalled)
+            finally:
+                release.set()
+                self.assertTrue(close.wait(1))
+        self.assertFalse(late)
+
+    def test_stale_missing_malformed_and_changed_global_control(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        self.client.post(self.url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        value = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        now = timezone.now()
+        data = receipt_data(value, self.global_buy, now)
+        with patch('core.trader_evidence.runtime_receipt', return_value=None) as read:
+            self.assertContains(self.client.get(self.url), 'Aplicación pendiente')
+            for bad in [dict(worker_cycle=0), dict(release=None), dict(request='different'),
+                        dict(commitments='NaN'), dict(pending_buy_count=False),
+                        dict(completed_at=(now - timedelta(seconds=61)).isoformat())]:
+                read.return_value = ({**data, **bad}, now, 10, now)
+                self.assertNotContains(self.client.get(self.url), 'Aplicado · OFF')
+            read.return_value = (data, now, 10, now + timedelta(seconds=61))
+            self.assertContains(self.client.get(self.url), 'vencida')
+            read.return_value = (data, now, 10, now)
+            self.assertContains(self.client.get(self.url), 'Global observado · PAUSE')
+            self.global_buy.is_paused = False
+            self.global_buy.save()
+            self.assertContains(self.client.get(self.url), 'Global observado · sin verificar')
+
+
+def receipt_data(value, control, now):
+    from datetime import timedelta
+
+    return dict(kind='V2_RUNTIME', version=1, request=value, release='a' * 40,
+                inventory='matched', worker_cycle=5, completed_at=now.isoformat(),
+                suspended=False, global_state='PAUSE', global_observed_at=now.isoformat(),
+                global_version=(control.updated_at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1),
+                pending_buy_count=0, submitting_or_unknown_buy_count=0, submitting_count=0, unknown_count=0,
+                commitments='0', journal_usdt='100', free_slots=2, max_positions=6, unpriced=1,
+                anchor=1, positions=4, active_lots=5, reviewed=True, blocked=False, asset='ETH', quantity=None,
+                exchange=dict(free='99', at=(now - timedelta(seconds=70)).isoformat()))

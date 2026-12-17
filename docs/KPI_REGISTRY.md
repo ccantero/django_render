@@ -1,9 +1,9 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.39
+doc_version: 1.0.40
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-12-17
 source_repo: binanceBot
 ---
 
@@ -16,6 +16,19 @@ planned KPI families before new metrics are added.
 It is a documentation and observability-governance artifact only. It does not
 change runtime behavior, trading rules, database schema, healthcheck payloads,
 or dashboard/shared contracts.
+
+## V2 mobile evidence
+
+The on-demand `V2_RUNTIME` reconciliation reports a completed Worker cycle
+(process-local count, UTC time), pending BUYs, unresolved BUYs and all-side
+SUBMITTING and UNKNOWN counts, outstanding BUY commitments and journal cash
+(decimal USDT), conservative free slots with unpriced holdings reserved,
+positive holdings and active lot counts at the economic anchor. Optional
+Spot free USDT is a separate signed observation with its own time. Missing
+evidence is unknown. The current-tip receipt expires within 60 seconds.
+Compare fresh cycles under the same approved release to check progress.
+These observations are neither an admission forecast nor a continuous
+availability metric.
 
 ## Reading guide
 
