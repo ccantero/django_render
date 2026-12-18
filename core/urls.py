@@ -19,6 +19,7 @@ urlpatterns = [
     path('passkeys/authentication/complete/', passkeys.AuthenticationCompleteView.as_view(), name='passkey_authentication_complete'),
     path('passkeys/<int:credential_id>/revoke/', passkeys.revoke, name='passkey_revoke'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
+    path("bot/internal-buy/", trader_views.internal_buy, name="internal_buy"),
     path("bot/buy/", trader_views.buy, name="trader_buy"),
     path("api/traders/submit/", trader_views.submit, name="trader_submit"),
     path("api/traders/requests/<uuid:operation>/", trader_views.status, name="trader_status"),

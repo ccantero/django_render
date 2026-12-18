@@ -1,13 +1,23 @@
 ---
 doc_id: architecture
-doc_version: 1.1.40
+doc_version: 1.1.41
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-16
+last_verified_at: 2026-12-17
 source_repo: django_render
 ---
 
 # Django Dashboard — Architecture
+
+## V2 internal Trader control
+
+Staff use Control seguro to request automatic BUY ON/OFF in AppSetting.
+The producer serializes its acknowledgement between turns after a further
+Worker cycle. Django checks a fresh challenge at the exact journal tip and
+matches the global row version separately. The producer owns the portfolio
+observation. Django owns display and the existing manual request path.
+A bounded dedicated PostgreSQL connection isolates journal failures from
+ordinary web requests. See the [coordinated runbook](PWA_BUY.md).
 
 ## 1. Purpose
 

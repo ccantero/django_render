@@ -17,6 +17,53 @@ PAGE = "/bot/buy/"
 SUBMIT = "/api/traders/submit/"
 
 
+class SilentPostgres:
+    """Forward a disposable PostgreSQL session, suppress replies after one SQL command."""
+
+    def __init__(self, port, command):
+        import socket
+        from threading import Event, Thread
+
+        self.command = command
+        self.port = int(port)
+        self.server = socket.create_server(('127.0.0.1', 0))
+        self.server.settimeout(10)
+        self.address = self.server.getsockname()
+        self.hit, self.done = Event(), Event()
+        self.thread = Thread(target=self.forward, daemon=True)
+
+    def forward(self):
+        import socket
+        from select import select
+
+        with self.server.accept()[0] as client, socket.create_connection(('127.0.0.1', self.port)) as db:
+            while not self.done.is_set():
+                ready, _, _ = select([client, db], [], [], .1)
+                for src in ready:
+                    chunk = src.recv(65536)
+                    if not chunk:
+                        return
+                    if src is client:
+                        db.sendall(chunk)
+                        if self.command in chunk:
+                            db.recv(65536)  # Server completed the statement. Suppress its reply.
+                            self.hit.set()
+                            # Even if the server closes its end, keep the client TCP peer silent.
+                            self.done.wait(20)
+                            return
+                    else:
+                        client.sendall(chunk)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.done.set()
+        self.thread.join(3)
+        self.server.close()
+
+
 def status_url(operation):
     return f"/api/traders/requests/{operation}/"
 
@@ -165,6 +212,102 @@ class BuyJournal(TransactionTestCase):
         client = Client()
         client.force_login(self.user)
         return client
+
+    def test_silent_postgres_releases_stream_and_recovers_commit(self):
+        from threading import Event
+        from time import monotonic
+        from django_render.settings import journal_options
+        from core import trader
+
+        class JournalConnections(dict):
+            def __getitem__(self, alias):
+                return connections['default']  # Each journal thread has its own disposable connection.
+
+        def publish():
+            db = connections['default']
+            options = journal_options(dict(db.settings_dict['OPTIONS'], sslmode='disable'))
+            db.settings_dict = dict(db.settings_dict, HOST='127.0.0.1', PORT=proxy.address[1], OPTIONS=options)
+            db.close()
+            try:
+                return trader.publish(self.user.pk, self.op, 'ETHUSDT', '10')
+            finally:
+                returned.set()
+
+        for command in (b'FOR UPDATE', b'COMMIT'):
+            returned = Event()
+            with SilentPostgres(connection.settings_dict['PORT'], command) as proxy, \
+                    patch.object(trader, 'connections', JournalConnections(v2=True)), \
+                    patch.object(trader, '_JOURNAL_SECONDS', 6), ThreadPoolExecutor(1) as pool:
+                failed = pool.submit(trader.bounded, publish)
+                self.assertTrue(proxy.hit.wait(3))
+                start = monotonic()
+                with connection.cursor() as cur:
+                    # A separate backend must acquire the exact stream while the peer is still silent.
+                    from django.db import transaction
+                    with transaction.atomic():
+                        cur.execute("SET LOCAL lock_timeout = '5500ms'")
+                        cur.execute("SELECT next_seq FROM v2.streams WHERE stream_id=%s FOR UPDATE", [STREAM])
+                        self.assertEqual(cur.fetchone()[0], 5 if command == b'FOR UPDATE' else 6)
+                if command == b'FOR UPDATE':
+                    self.assertGreater(monotonic() - start, 3)
+                with self.assertRaises(DatabaseError):
+                    failed.result(timeout=8)
+                self.assertTrue(returned.wait(6))  # Allow a bounded Django autocommit reset.
+            if command == b'FOR UPDATE':
+                self.assertIsNone(trader.current(self.user.pk))
+        self.assertEqual(trader.current(self.user.pk)['seq'], 5)
+        self.assertEqual(trader.publish(self.user.pk, self.op, 'ETHUSDT', '10')['seq'], 5)
+        with connection.cursor() as cur:
+            cur.execute('SELECT count(*) FROM v2.messages WHERE revision=1')
+            self.assertEqual(cur.fetchone()[0], 1)
+
+    def test_concurrent_off_wins_over_displayed_on(self):
+        from core.models import AppSetting
+
+        url = '/bot/internal-buy/'
+        clients = [self.client, self.login_again()]
+        for _ in range(2):  # First missing, then already provisioned.
+            form = dict(action='ON', confirm='yes', on_token=self.client.get(url).context['on_token'])
+            barrier = Barrier(2)
+
+            def write(index):
+                try:
+                    barrier.wait(timeout=4)
+                    return clients[index].post(url, form if index else {'action': 'OFF'}).status_code
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(2) as pool:
+                off, on = pool.map(write, (0, 1))
+            self.assertEqual(off, 302)
+            self.assertIn(on, (302, 409))
+            self.assertTrue(AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value.startswith('OFF:'))
+            self.assertEqual(self.client.post(url, form).status_code, 409)
+
+    def test_current_ack_superseded_by_new_publication(self):
+        import json
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        url = '/bot/internal-buy/'
+        control = BotControl.objects.create(pk=1, is_paused=True)
+        self.client.post(url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        value = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertNotContains(self.client.get(url), 'Aplicado · OFF')
+        now = timezone.now()
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO v2.messages (stream_id,account_ref,seq,type,payload,recorded_at)
+                VALUES (%s,'fixture',5,'Reconciliation',%s,%s)
+            """, [STREAM, json.dumps(receipt_data(value, control, now)), now])
+            cur.execute('UPDATE v2.streams SET next_seq=6')
+        page = self.client.get(url)
+        self.assertContains(page, 'Aplicado · OFF')
+        self.assertContains(page, 'BUY pendientes · 0')
+        self.assertContains(page, 'sin dato vigente')
+        self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 202)
+        self.assertNotContains(self.client.get(url), 'Aplicado · OFF')
+        self.assertEqual(self.client.post(SUBMIT, self.data).json()['status'], 'PENDING')
 
     def test_lost_response_and_session_recover_current_intent(self):
         self.client.post(SUBMIT, self.data)  # discard response
@@ -360,3 +503,159 @@ class BuyJournal(TransactionTestCase):
             self.assertContains(check(), "Saldo V2 no disponible")
             cur.execute("UPDATE v2.messages SET accounting_state_hash=repeat('0',64)")
             self.assertContains(check(), "Saldo V2 no disponible")
+
+
+@TARGET
+class InternalControl(TestCase):
+    url = '/bot/internal-buy/'
+
+    def setUp(self):
+        self.owner = operator()
+        self.client.force_login(self.owner)
+        self.global_buy = BotControl.objects.create(pk=1, is_paused=True)
+
+    def test_auth_csrf_and_method(self):
+        self.assertEqual(Client().post(self.url).status_code, 302)
+        locked = Client(enforce_csrf_checks=True)
+        locked.force_login(self.owner)
+        self.assertEqual(locked.post(self.url, {'action': 'OFF'}).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {'action': 'bad'}).status_code, 400)
+        self.client.force_login(operator("reader@example.org", staff=False))
+        self.assertEqual(self.client.post(self.url, {'action': 'ON'}).status_code, 403)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_no_implicit_run_or_ack(self):
+        from core.models import AppSetting
+
+        self.assertContains(self.client.get(self.url), 'Sin configurar')
+        self.assertEqual(self.client.post(self.url, {'action': 'refresh'}).status_code, 409)
+        self.assertEqual(self.client.post(self.url, {'action': 'OFF'}).status_code, 302)
+        first = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertTrue(first.startswith('OFF:'))
+        with patch('core.trader._journal', side_effect=DatabaseError):
+            page = self.client.get(self.url)
+            self.assertContains(page, 'Solicitado · OFF')
+            self.assertContains(page, 'Sin evidencia')
+            self.assertNotContains(page, 'Aplicado · OFF')
+            self.assertEqual(self.client.get(PAGE).status_code, 503)
+        self.client.post(self.url, {'action': 'refresh', 'symbol': 'ETHUSDT'})
+        changed = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        self.assertNotEqual(first, changed)
+        self.assertTrue(changed.startswith('OFF:') and changed.endswith(':ETHUSDT'))
+        self.global_buy.refresh_from_db()
+        self.assertTrue(self.global_buy.is_paused)
+        self.assertEqual(self.client.post(self.url, {'action': 'ON'}).status_code, 400)
+        self.assertEqual(AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value, changed)
+        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes'}).status_code, 409)
+        with patch('core.trader_evidence.runtime_receipt', return_value=None):
+            token = self.client.get(self.url).context['on_token']
+        self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes', 'on_token': token}).status_code, 302)
+        self.assertContains(self.client.get(self.url), 'Solicitado · ON')
+
+    def test_on_cannot_replay_after_applied_off(self):
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        self.global_buy.is_paused = False
+        self.global_buy.save()
+        form = dict(action='ON', confirm='yes', on_token=self.client.get(self.url).context['on_token'])
+        with override_settings(V2_STREAM_ID=str(uuid4())):
+            self.assertEqual(self.client.post(self.url, form).status_code, 409)
+        self.assertEqual(self.client.post(self.url, form).status_code, 302)
+        self.assertEqual(self.client.post(self.url, form).status_code, 409)
+        self.client.post(self.url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        setting = AppSetting.objects.get(key='v2.internal_buy.' + STREAM)
+        now = timezone.now()
+        data = dict(receipt_data(setting.value, self.global_buy, now), global_state='RUN')
+        with patch('core.trader_evidence.runtime_receipt', return_value=(data, now, 10, now)) as read:
+            self.assertContains(self.client.get(self.url), 'Aplicado · OFF')
+            self.assertEqual(self.client.post(self.url, form).status_code, 409)
+            self.assertContains(self.client.get(self.url), 'Aplicado · OFF')
+            read.return_value = (dict(data, version=1), now, 10, now)
+            self.assertNotContains(self.client.get(self.url), 'Aplicado · OFF')
+        self.assertEqual(AppSetting.objects.get(pk=setting.pk).value, setting.value)
+
+    def test_missing_global_reads_never_initialize_run(self):
+        from dashboard.dashboard_read_model import _get_bot_control
+
+        self.global_buy.delete()
+        self.assertIsNone(_get_bot_control())
+        self.assertEqual(self.client.get('/bot/status/').status_code, 503)
+        self.assertFalse(BotControl.objects.exists())
+        self.assertTrue(BotControl().is_paused)
+
+    def test_journal_deadlines(self):
+        from django_render.settings import journal_options
+
+        opts = journal_options({'sslmode': 'require', 'options': '-c search_path=django,public'})
+        self.assertEqual(opts['sslmode'], 'require')
+        self.assertLessEqual(opts['connect_timeout'], 5)
+        self.assertIn('statement_timeout=5000', opts['options'])
+        self.assertIn('lock_timeout=2000', opts['options'])
+        self.assertIn('idle_in_transaction_session_timeout=4000', opts['options'])
+        self.assertIn("idle_session_timeout=15000", opts["options"])
+        self.assertIn('search_path=django,public', opts['options'])
+        self.assertLessEqual(opts['tcp_user_timeout'], 8000)
+
+    def test_bounded_stall_is_ambiguous_and_never_queues_more_work(self):
+        from threading import Event
+        from unittest.mock import Mock
+        from core import trader
+
+        close = Event()
+        release = Event()
+        connection_stub = Mock()
+        connection_stub.close.side_effect = close.set
+        late = []
+
+        def stalled():
+            release.wait(2)
+            trader._check_deadline()
+            late.append(True)
+
+        with patch.object(trader, 'connections', {'v2': connection_stub}), \
+                patch.object(trader, '_JOURNAL_SECONDS', 0.05):
+            try:
+                with self.assertRaises(DatabaseError):
+                    trader.bounded(stalled)
+            finally:
+                release.set()
+                self.assertTrue(close.wait(1))
+        self.assertFalse(late)
+
+    def test_stale_missing_malformed_and_changed_global_control(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        self.client.post(self.url, {'action': 'OFF', 'symbol': 'ETHUSDT'})
+        value = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        now = timezone.now()
+        data = receipt_data(value, self.global_buy, now)
+        with patch('core.trader_evidence.runtime_receipt', return_value=None) as read:
+            self.assertContains(self.client.get(self.url), 'Aplicación pendiente')
+            for bad in [dict(worker_cycle=0), dict(release=None), dict(request='different'),
+                        dict(commitments='NaN'), dict(pending_buy_count=False),
+                        dict(completed_at=(now - timedelta(seconds=61)).isoformat())]:
+                read.return_value = ({**data, **bad}, now, 10, now)
+                self.assertNotContains(self.client.get(self.url), 'Aplicado · OFF')
+            read.return_value = (data, now, 10, now + timedelta(seconds=61))
+            self.assertContains(self.client.get(self.url), 'vencida')
+            read.return_value = (data, now, 10, now)
+            self.assertContains(self.client.get(self.url), 'Global observado · PAUSE')
+            self.global_buy.is_paused = False
+            self.global_buy.save()
+            self.assertContains(self.client.get(self.url), 'Global observado · sin verificar')
+
+
+def receipt_data(value, control, now):
+    from datetime import timedelta
+
+    return dict(kind='V2_RUNTIME', version=2, request=value, release='a' * 40,
+                inventory='matched', worker_cycle=5, completed_at=now.isoformat(),
+                suspended=False, global_state='PAUSE', global_observed_at=now.isoformat(),
+                global_version=(control.updated_at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1),
+                pending_buy_count=0, submitting_or_unknown_buy_count=0, submitting_count=0, unknown_count=0,
+                commitments='0', journal_usdt='100', free_slots=2, max_positions=6, unpriced=1,
+                anchor=1, positions=4, active_lots=5, reviewed=True, blocked=False, asset='ETH', quantity=None,
+                exchange=dict(free='99', at=(now - timedelta(seconds=70)).isoformat()))

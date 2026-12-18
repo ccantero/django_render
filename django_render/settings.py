@@ -202,11 +202,28 @@ if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
         'options': '-c search_path=django,public'
     }
 
-# A V2 deployment may isolate its journal from the Django control source.
-# No ORM routing or migrations. Tests must never open an environment journal.
-if not RUNNING_TESTS and env.str("V2_JOURNAL_DATABASE_URL", default=""):
-    DATABASES["v2"] = dj_database_url.config(env="V2_JOURNAL_DATABASE_URL")
-    if DATABASES["v2"]["ENGINE"] != "django.db.backends.postgresql":
+def journal_options(options):
+    """Bound new connections and every statement, including status and retries."""
+    return {
+        **options,
+        "options": (options.get("options", "") + " -c statement_timeout=5000 -c lock_timeout=2000"
+                    " -c idle_in_transaction_session_timeout=4000 -c idle_session_timeout=15000").strip(),
+        "connect_timeout": 4, "tcp_user_timeout": 8000,
+        "keepalives": 1, "keepalives_idle": 5, "keepalives_interval": 2, "keepalives_count": 2,
+    }
+
+
+# Even a shared PostgreSQL target gets independent limits. Never change login,
+# session, migration or PAUSE connections. No fallback from an explicit DSN.
+if not RUNNING_TESTS:
+    explicit = env.str("V2_JOURNAL_DATABASE_URL", default="")
+    journal = (dj_database_url.config(env="V2_JOURNAL_DATABASE_URL") if explicit
+               else DATABASES["default"].copy())
+    if journal["ENGINE"] == "django.db.backends.postgresql":
+        journal["OPTIONS"] = journal_options(journal.get("OPTIONS", {}))
+        journal["CONN_MAX_AGE"] = 0
+        DATABASES["v2"] = journal
+    elif explicit:
         raise ImproperlyConfigured("V2 journal requires PostgreSQL")
 
 

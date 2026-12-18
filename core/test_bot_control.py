@@ -94,7 +94,7 @@ class BotControlHttpTests(TestCase):
 
     def test_html_pause_without_confirmation_does_not_write(self):
         self.client.force_login(self.user)
-        existing = BotControl.get_solo()
+        existing = BotControl.objects.create(pk=1, is_paused=False)
         existing.reason = "anterior"
         existing.save(update_fields=["reason", "updated_at"])
 
@@ -115,7 +115,7 @@ class BotControlHttpTests(TestCase):
 
     def test_html_resume_redirects_with_requested_message(self):
         self.client.force_login(self.user)
-        control = BotControl.get_solo()
+        control = BotControl.objects.create(pk=1, is_paused=True)
         control.is_paused = True
         control.reason = "mantenimiento"
         control.save(update_fields=["is_paused", "reason", "updated_at"])
@@ -221,7 +221,7 @@ class BotControlHttpTests(TestCase):
 
     def test_json_pause_without_confirmation_returns_400_and_does_not_write(self):
         self.client.force_login(self.user)
-        existing = BotControl.get_solo()
+        existing = BotControl.objects.create(pk=1, is_paused=False)
         existing.reason = "anterior"
         existing.save(update_fields=["reason", "updated_at"])
 

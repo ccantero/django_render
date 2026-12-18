@@ -1,9 +1,9 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.66
+doc_version: 1.0.68
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-12-17
 source_repo: binanceBot
 ---
 
@@ -87,6 +87,38 @@ evidence remains unresolved and never invents inventory or FIFO mutations.
 Terminal non-FILLED orders are not resolved from status or order summaries;
 deterministic zero-fill and partial-fill recovery remain outside this bounded
 contract.
+
+## Independent internal BUY and point-in-time evidence
+
+Django owns the existing `app_settings` row in the PAUSE source schema.
+Key `v2.internal_buy.<canonical-stream-uuid>` holds
+`ON:<uuid>:<optional-USDT-symbol>` or `OFF:<uuid>:<optional-USDT-symbol>`.
+Staff POST replaces the UUID even on a refresh, preserving the locked mode
+on refresh. Both ends canonicalize the UUID. ON requires confirmation
+bound to the operator, stream and displayed generation (including initial
+absence). A stale or replayed form returns 409. The pair selects evidence only. Missing, invalid or
+unreadable intent suppresses internal BUY generation. The mode persists
+until replaced. Global PAUSE still applies to every BUY admission.
+
+Only the single strategy producer acknowledges between turns after observing
+a later completed Worker cycle. It verifies the request again and appends
+one ordinary `Reconciliation` with `kind=V2_RUNTIME`, `version=2` per observed
+generation per process under the unchanged stream tip. No order, projection
+write, schema change or economic watermark increment is implied. An OFF
+receipt fences prior turns. It cannot revoke an already published request.
+
+Use the exact request, stream, account and current tip only. Require clean
+startup release SHA, positive Worker cycle and completion time, bounded
+queue and portfolio fields, and observation and completion within 60 seconds
+of journal time. Any newer event requires new evidence. Match global state
+and update version separately. The Worker reads global control for this
+challenge on the dispatch thread after older attempts finish. A matching
+PAUSE at this boundary establishes effective PAUSE while its version
+remains current. A saved PAUSE, an admission log or a version 1 receipt
+cannot establish that boundary. Previously admitted orders still recover.
+Unresolved BUY base assets join occupied and blocking sets before reporting
+free slots and selected exposure. Unusable observations withhold evidence. A stored request, an
+old receipt or an unavailable observation never proves current isolation.
 
 ## Read-only accounting-repair evidence export
 
