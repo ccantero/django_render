@@ -120,6 +120,7 @@ def _on_token(operator, stream, setting):
 def internal_buy(request):
     """Persist producer intent separately from the global control version."""
     context = {}
+    reading_receipt = False
     try:
         stream, account = trader.target()
         key = 'v2.internal_buy.' + stream
@@ -160,7 +161,9 @@ def internal_buy(request):
         context['global_buy'] = global_buy
         if setting and (state := _internal_state(setting.value)):
             context.update(state=state, changed=setting.updated_at, symbol=setting.value.split(':')[2])
+            reading_receipt = True
             row = trader.bounded(trader_evidence.runtime_receipt, stream, account, setting.value)
+            reading_receipt = False
             if row:
                 context['receipt'] = trader_evidence.verified_receipt(row, setting.value, global_buy)
                 context['invalid'] = not context['receipt']
@@ -172,7 +175,9 @@ def internal_buy(request):
                     or global_buy and not BotControl.objects.filter(
                         pk=1, is_paused=global_buy.is_paused, updated_at=global_buy.updated_at).exists()):
                 return redirect('internal_buy')
-    except (DatabaseError, ValueError):
+    except (DatabaseError, ValueError) as exc:
+        if reading_receipt:
+            trader_evidence.log_receipt_error('read', exc)
         context.update(unavailable=True, receipt=None)
         if request.method == 'POST':
             return render(request, 'internal_buy.html', context, status=503)

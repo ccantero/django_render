@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.db import DatabaseError, connection, connections
+from django.db import DatabaseError, OperationalError, connection, connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 
 from core.models import BotControl
@@ -551,6 +551,66 @@ class InternalControl(TestCase):
             token = self.client.get(self.url).context['on_token']
         self.assertEqual(self.client.post(self.url, {'action': 'ON', 'confirm': 'yes', 'on_token': token}).status_code, 302)
         self.assertContains(self.client.get(self.url), 'Solicitado · ON')
+
+    @override_settings(DEBUG=False)
+    def test_receipt_read_logs_sanitized_failures(self):
+        self.assertEqual(self.client.post(self.url, {'action': 'OFF'}).status_code, 302)
+        private = 'postgresql://operator:password@private-journal/db'
+        cases = [
+            ('connection', '08001', 'could not connect'),
+            ('authentication', None, 'password authentication failed'),
+            ('authentication', '28P01', 'access rejected'),
+            ('permissions', '42501', 'access rejected'),
+            ('timeout', None, 'timeout expired'),
+            ('timeout', '57014', 'canceling statement due to statement timeout'),
+        ]
+        for reason, sqlstate, detail in cases:
+            with self.subTest(reason=reason, sqlstate=sqlstate):
+                cause = Exception(f'{detail}: {private}')
+                cause.pgcode = sqlstate
+                error = OperationalError(str(cause))
+                error.__cause__ = cause
+                with patch('core.trader_evidence.runtime_receipt', side_effect=error), \
+                        self.assertLogs('core.views', level='WARNING') as captured:
+                    page = self.client.get(self.url)
+                self.assertContains(page, 'Sin evidencia')
+                self.assertIsNone(page.context['receipt'])
+                self.assertEqual(len(captured.output), 1)
+                warning = captured.output[0]
+                self.assertIn('event=v2_evidence_error', warning)
+                self.assertIn('stage=read', warning)
+                self.assertIn(f'reason={reason}', warning)
+                self.assertIn(f'sqlstate={sqlstate or "unknown"}', warning)
+                self.assertIn('exception_class=OperationalError', warning)
+                self.assertIn('app_version=', warning)
+                self.assertNotIn(private, warning)
+                self.assertIsNone(captured.records[0].exc_info)
+
+    @override_settings(DEBUG=False)
+    def test_receipt_validation_logs_exception_without_receipt_contents(self):
+        from django.utils import timezone
+        from core.models import AppSetting
+
+        self.assertEqual(self.client.post(self.url, {'action': 'OFF'}).status_code, 302)
+        value = AppSetting.objects.get(key='v2.internal_buy.' + STREAM).value
+        now = timezone.now()
+        private = 'private malformed receipt value'
+        data = dict(receipt_data(value, self.global_buy, now), completed_at=private)
+        with patch('core.trader_evidence.runtime_receipt', return_value=(data, now, 10, now)), \
+                self.assertLogs('core.views', level='WARNING') as captured:
+            page = self.client.get(self.url)
+        self.assertTrue(page.context['invalid'])
+        self.assertIsNone(page.context['receipt'])
+        self.assertNotContains(page, 'Aplicado · OFF')
+        self.assertEqual(len(captured.output), 1)
+        warning = captured.output[0]
+        self.assertIn('event=v2_evidence_error', warning)
+        self.assertIn('stage=validation', warning)
+        self.assertIn('reason=validation', warning)
+        self.assertIn('exception_class=ValueError', warning)
+        self.assertNotIn(private, warning)
+        self.assertNotIn(value, warning)
+        self.assertIsNone(captured.records[0].exc_info)
 
     def test_on_cannot_replay_after_applied_off(self):
         from django.utils import timezone
