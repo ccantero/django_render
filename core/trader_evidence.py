@@ -5,10 +5,44 @@ import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, InterfaceError, OperationalError, transaction
 
 from core import trader
 from core.models import BotControl
+from core.views import logger
+from django_render.version import current_release_info
+
+
+def log_receipt_error(stage, error):
+    cause = error.__cause__ or error
+    code = getattr(cause, 'pgcode', None) or getattr(cause, 'sqlstate', None)
+    sqlstate = code if isinstance(code, str) and re.fullmatch('[0-9A-Z]{5}', code) else 'unknown'
+    reason = 'validation'
+    if isinstance(error, DatabaseError):
+        # libpq connection startup failures can omit SQLSTATE. Match known
+        # phrases for classification only, keeping driver text out of logs.
+        detail = str(error).lower()
+        if sqlstate.startswith('28') or (sqlstate == 'unknown' and any(phrase in detail for phrase in (
+                'authentication failed', 'no password supplied', 'no pg_hba.conf entry'))):
+            reason = 'authentication'
+        elif sqlstate == '42501' or (sqlstate == 'unknown' and 'permission denied' in detail):
+            reason = 'permissions'
+        elif isinstance(cause, TimeoutError) or any(phrase in detail for phrase in (
+                'timeout expired', 'timed out', 'statement timeout', 'lock timeout', 'journal deadline reached')):
+            reason = 'timeout'
+        elif sqlstate == '57014':
+            reason = 'query_canceled'
+        elif sqlstate.startswith('08') or (sqlstate == 'unknown' and (
+                isinstance(error, (InterfaceError, OperationalError)) or detail == 'journal socket unavailable')):
+            reason = 'connection'
+        else:
+            reason = 'database'
+    logger.warning(
+        'V2 receipt evidence unavailable event=v2_evidence_error component=trader_evidence '
+        'stage=%s reason=%s sqlstate=%s exception_class=%s app_version=%s '
+        'schema_version=unknown data_contract_version=unknown',
+        stage, reason, sqlstate, type(error).__name__, current_release_info()['version'],
+    )
 
 
 def desired_state():
@@ -153,5 +187,6 @@ def verified_receipt(row, value, global_buy):
         remaining_ms = int((oldest + timedelta(seconds=60) - now).total_seconds() * 1000)
         return dict(data, recorded=recorded, seq=seq, exchange=exchange,
                     global_matches=global_matches, remaining_ms=max(0, remaining_ms))
-    except (ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
+    except (ValueError, TypeError, KeyError, InvalidOperation, OverflowError) as exc:
+        log_receipt_error('validation', exc)
         return None

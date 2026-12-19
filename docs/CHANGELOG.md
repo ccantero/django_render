@@ -1,13 +1,21 @@
 ---
 doc_id: changelog
-doc_version: 1.1.78
+doc_version: 1.1.79
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-19
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-19 - 3.4.1 V2 receipt error logging
+
+The Control seguro receipt reader and validator log caught exceptions as
+`event=v2_evidence_error`. Warnings include the stage, failure category,
+exception class, SQLSTATE when available, and app version. They omit raw
+exception text and receipt contents. Gunicorn stderr output was verified locally
+with production Django settings and `DEBUG=False`.
 
 ## 2026-12-17 - Coordinated control review corrections
 
