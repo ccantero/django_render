@@ -1,9 +1,9 @@
 ---
 doc_id: readme
-doc_version: 1.1.58
+doc_version: 1.1.59
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-13
+last_verified_at: 2026-12-19
 source_repo: django_render
 ---
 
@@ -76,7 +76,7 @@ The dashboard and bot are separate projects and share only the database.
 
 ## Critical Rules
 
-Accounting source of truth, projection rules, fee and PnL grouping, SELL coverage, exit status, BUY cooldown visibility, and manual-correction write boundaries are defined in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md). Read that contract before changing dashboard models or queries.
+Accounting source of truth, projection rules, fee and PnL grouping, SELL coverage, exit status, BUY cooldown visibility, and manual-correction write boundaries are defined in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md). Exit-status read rules are in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md) section 7.8 (lines 2083–2107). Known SELL reason presentation rules are in [`docs/DESIGN.md`](docs/DESIGN.md#operator-guidance) (lines 437–450). Read the contract before changing dashboard models or queries.
 
 ## Read-only Bot Diagnostics API (PoC)
 

@@ -11,3 +11,7 @@ Read AGENTS.md first.
 - TDD order and the documentation-only exception: AGENTS.md, Implementer Enforcement
 - Tester duties and failure conditions: AGENTS.md, Tester Enforcement
 - Logging and operator-output checks: AGENTS.md, Logging Governance and Tester Enforcement
+
+## Operator-output checkpoint
+
+When operator-facing CLI or report output fields change, add a field-level test. If that test cannot be written, record an explicit justification.

@@ -13,6 +13,17 @@ Read AGENTS.md first.
 - Contract, schema, and documentation impact: AGENTS.md, Documentation Governance, Versioning Policy, Changelog Policy, and DER and Schema Snapshot Policy
 - When this skill is required: AGENTS.md, Skill Routing
 
+## Required runtime-event context
+
+Runtime events must record:
+
+- app version
+- schema version
+- data-contract version
+- docs version
+- strategy version, for trading work
+- run ID
+
 ## Rules Kept Only Here
 
 These rules are not stated in AGENTS.md.
