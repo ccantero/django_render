@@ -1,13 +1,26 @@
 ---
 doc_id: changelog
-doc_version: 1.1.79
+doc_version: 1.1.80
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-19
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-22 - 3.5.0 Agent Trading API
+
+The [Trader endpoints](AGENT_TRADING.md) accept scoped Bearer JSON BUY and
+discretionary TRADING SELL with durable retries and own-operation evidence.
+Set `V2_TRADER_TOKEN_HASHES` to enable agent access. Staff forms retain
+confirmation and CSRF. No schema, Worker or accounting rules change.
+
+SQLite and targeted disposable PostgreSQL tests passed, including canonical
+V2 row validation against BinanceBot acdc7ad. The stock PostgreSQL harness
+has migration ordering and diagnostics schema warnings. With migrations
+disabled the wider PostgreSQL suite has an existing Telegram fixture length
+failure. Owner deployment and real-trade acceptance remain outstanding.
 
 ## 2026-12-19 - 3.4.1 V2 receipt error logging
 

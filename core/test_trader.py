@@ -1,3 +1,5 @@
+import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Barrier
@@ -91,8 +93,8 @@ class BuyViews(TestCase):
         from core.trader import _payload
 
         payload, digest = _payload(
-            "fixture", 3, "3be9b8e1-7411-4674-957d-ae897ed59152", "ETHUSDT", "10",
-            datetime(2026, 12, 15, tzinfo=UTC), 42,
+            "fixture", 3, "3be9b8e1-7411-4674-957d-ae897ed59152", "pwa-test-trader",
+            dict(BUY, reason="Confirmed manual PWA BUY"), datetime(2026, 12, 15, tzinfo=UTC), 42,
         )
         self.assertEqual(digest, "b0bf8eeb76289a64dce496c7a757f4038e8ff95196458ae0c9215688d2810ffe")
         self.assertEqual(payload["client_order_id"], "V2HPU3RYLUCFDHJFL5V2EX5VMRKI")
@@ -105,7 +107,7 @@ class BuyViews(TestCase):
                 client.force_login(operator("reader@example.org", False))
             for method, path in [(client.get, PAGE), (client.post, SUBMIT),
                                  (client.get, status_url(uuid4()))]:
-                self.assertEqual(method(path, HTTP_AUTHORIZATION="Bearer diagnostic").status_code, code)
+                self.assertEqual(method(path).status_code, code)
         csrf = Client(enforce_csrf_checks=True)
         csrf.force_login(self.owner)
         self.assertEqual(csrf.post(SUBMIT).status_code, 403)
@@ -167,6 +169,86 @@ class BuyViews(TestCase):
     @override_settings(V2_STREAM_ID="")
     def test_no_implicit_target(self):
         self.assertEqual(self.client.get(PAGE).status_code, 503)
+
+
+def credentials(**tokens):
+    return json.dumps({name: hashlib.sha256(value.encode()).hexdigest() for name, value in tokens.items()})
+
+
+ALPHA, BETA, DIAG = (uuid4().hex for _ in range(3))
+AGENTS = override_settings(V2_TRADER_TOKEN_HASHES=credentials(alpha=ALPHA, beta=BETA),
+                           BOT_DIAGNOSTICS_API_TOKEN=DIAG)
+BUY = dict(operation="BUY", symbol="ETHUSDT", quote_budget="10")
+SELL = dict(operation="SELL", symbol="ETHUSDT", planned_to_sell="0.2")
+KEY = str(uuid4())
+
+
+def agent(token=ALPHA):
+    return Client(enforce_csrf_checks=True, HTTP_AUTHORIZATION="Bearer " + token)
+
+
+def send(body, key=KEY, token=ALPHA):
+    return agent(token).post(SUBMIT, body, content_type="application/json", HTTP_IDEMPOTENCY_KEY=key)
+
+
+@AGENTS
+class AgentAccess(TestCase):
+    def test_agent_wire_vectors(self):
+        # Matched against BinanceBot acdc7ad Request.canonical_body and shape_error.
+        from core.trader import _payload
+
+        for intent, expected in [
+            (BUY, "b8dce9a71d1e69b371d0c1cea4d4e0378398a87d1d86255a623131224e37a950"),
+            (SELL, "33511a860a0985bc8c7a2b95487f7e9df377de6dce41aee6a11aee94b1781200"),
+        ]:
+            payload, digest = _payload(
+                "fixture", "agent", "3be9b8e1-7411-4674-957d-ae897ed59152", "agent-alpha",
+                intent, datetime(2026, 12, 15, tzinfo=UTC), 42,
+            )
+            self.assertEqual(digest, expected)
+            self.assertEqual(payload["client_order_id"], "V2HPU3RYLUCFDHJFL5V2EX5VMRKI")
+
+    @override_settings(V2_STREAM_ID="")
+    def test_disabled_journal_never_claims_publication(self):
+        for response in (send(BUY), agent().get(status_url(uuid4()))):
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {"error": "journal_unavailable"})
+
+    def test_bearer_is_endpoint_scoped(self):
+        for token in (DIAG, "", uuid4().hex):
+            response = send(BUY, token=token)
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response["WWW-Authenticate"], "Bearer")
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(agent(token).get(status_url(uuid4())).status_code, 401)
+        self.assertEqual(agent().get("/api/bot/health").status_code, 401)
+        self.assertEqual(agent().get("/api/bot/inventory/ETHUSDT").status_code, 401)
+        for url in (PAGE, "/bot/internal-buy/", "/bot/resume/", "/bot/stop/",
+                    "/dashboard/dust/corrections/new/"):
+            self.assertIn(agent().get(url).status_code, (302, 403, 405))
+            self.assertIn(agent().post(url).status_code, (302, 403))
+        for config in ("", "{}", "bad", credentials(alpha=ALPHA, beta=ALPHA), credentials(alpha=DIAG)):
+            with override_settings(V2_TRADER_TOKEN_HASHES=config):
+                for token in (ALPHA, DIAG):
+                    self.assertEqual(send(BUY, token=token).status_code, 401)
+
+    def test_no_session_fallback_or_form_bypass(self):
+        staff = agent(DIAG)
+        staff.force_login(operator())
+        self.assertEqual(staff.post(SUBMIT, BUY).status_code, 401)
+        self.assertEqual(agent().post(SUBMIT, BUY).status_code, 415)
+        self.assertEqual(Client().post(SUBMIT, BUY, content_type="application/json").status_code, 401)
+
+    def test_reject_untrusted_fields_and_ambiguous_json(self):
+        for data in [dict(SELL, **extra) for extra in (
+                dict(inventory_scope="HOLD"), dict(protective_trigger={}), dict(intent="PROTECTIVE_EXIT"),
+                dict(trader_id="protective-owner"), dict(quote_budget="10"), dict(account_ref="x"),
+                dict(planned_to_sell=1), dict(planned_to_sell="0"), dict(context={"clock": "now"}),
+                dict(context={"clock": "2026-12-01T00:00:00Z", "observations": [{"price": "4"}]}),
+                dict(symbol="USDT"), dict(reason="x"*257))] + [
+                    "[]", "{", '{"operation":"BUY","operation":"SELL"}', "x"*8193]:
+            self.assertEqual(send(data).status_code, 400)
+        self.assertEqual(send(BUY, key="").status_code, 400)
 
 
 @skipUnless(connection.vendor == "postgresql", "requires disposable PostgreSQL harness")
@@ -321,6 +403,139 @@ class BuyJournal(TransactionTestCase):
         with connection.cursor() as cur:
             cur.execute("SELECT count(*) FROM v2.messages WHERE revision=1")
             self.assertEqual(cur.fetchone(), (1,))
+
+    @AGENTS
+    def test_agent_concurrent_and_lost_response(self):
+        barrier = Barrier(2)
+        context = dict(clock="2026-12-17T10:00:01Z",
+                       observations=[dict(observed_at="2026-12-17T10:00:00Z", price="100")])
+        body = dict(SELL, context=context, reason="reduce exposure")
+
+        def submit(_):
+            try:
+                barrier.wait(timeout=5)
+                return send(body).json()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(2) as pool:
+            left, right = pool.map(submit, range(2))
+        self.assertEqual(left, right)
+        self.assertEqual(left["status"], "PENDING")
+        self.assertEqual(left["trader_id"], "agent-alpha")
+        self.assertEqual(left["planned_to_sell"], "0.2")
+        self.assertEqual(left["operation"], "SELL")
+        url = status_url(left["operation_id"])
+        self.assertEqual(agent().get(url).json(), left)
+        self.assertEqual(agent(BETA).get(url).status_code, 404)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with override_settings(V2_ACCOUNT_REF="other"):
+            self.assertEqual(agent().get(url).status_code, 404)
+        with override_settings(V2_STREAM_ID=str(uuid4())):
+            self.assertEqual(agent().get(url).status_code, 404)
+        with connection.cursor() as cur:
+            cur.execute("SELECT next_seq FROM v2.streams")
+            self.assertEqual(cur.fetchone(), (6,))
+            cur.execute("SELECT type,payload::text,body_hash FROM v2.messages WHERE seq=5")
+            kind, raw, digest = cur.fetchone()
+            self.assertEqual(kind, "SellRequest")
+            payload = json.loads(raw)
+            requested = payload["requested"]
+            self.assertEqual(requested["inventory_scope"], "TRADING")
+            self.assertEqual(requested["intent"], "DISCRETIONARY")
+            self.assertEqual(requested["context"]["observations"], context["observations"])
+            self.assertEqual(requested["context"]["clock"], context["clock"])
+            self.assertEqual(requested["decision_watermark"], 2)
+            canonical = {k: payload[k] for k in ("account_ref", "trader_id", "trader_version",
+                                                  "submission_key", "requested")}
+            encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+            self.assertEqual(digest, hashlib.sha256(encoded).hexdigest())
+        for change in (BUY, SELL, dict(body, symbol="BTCUSDT"), dict(body, planned_to_sell="0.1"),
+                       dict(body, reason="other"), dict(body, context=dict(context, observations=[]))):
+            conflict = send(change)
+            self.assertEqual(conflict.status_code, 409)
+            self.assertEqual(conflict.json()["error"], "IDEMPOTENCY_CONFLICT")
+        rotated = uuid4().hex
+        with override_settings(V2_TRADER_TOKEN_HASHES=credentials(alpha=rotated)):
+            self.assertEqual(send(body).status_code, 401)
+            self.assertEqual(send(body, token=rotated).json(), left)
+        # Discard the entire HTTP response. Retry with a fresh client and the same key.
+        send(BUY, token=BETA)
+        recovered = send(BUY, token=BETA).json()
+        self.assertNotEqual(left["operation_id"], recovered["operation_id"])
+        self.assertEqual(recovered["quote_budget"], "10")
+        self.assertEqual(recovered["seq"], 6)
+        self.assertEqual(recovered["requested"]["context"]["observations"], [])
+        with connection.cursor() as cur:
+            cur.execute("SELECT next_seq FROM v2.streams")
+            self.assertEqual(cur.fetchone(), (7,))
+        self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 202)
+        self.assertEqual(agent().get(status_url(self.op)).status_code, 404)
+
+    @AGENTS
+    def test_agent_latest_revision_and_settlement(self):
+        response = send(SELL)
+        self.assertEqual(response.status_code, 202)
+        url = status_url(response.json()["operation_id"])
+        fees = [{"asset": "USDT", "quantity": "0.01"}]
+        observed = dict(order_id="42", executed_base_quantity="0.1", fees=fees)
+        net = {"ETH": "-0.1", "USDT": "9.99"}
+        for revision, (state, extra) in enumerate([
+            ("PENDING", dict(admission={"wait_reason": "INSUFFICIENT_INVENTORY"})),
+            ("SUBMITTING", {}),
+            ("UNKNOWN", dict(observed_execution=observed)),
+            ("SUCCESS", dict(outcome=dict(observed, execution_kind="PARTIAL",
+                                          executed_quote_quantity="10", exchange_status="CANCELED"),
+                             accounting_summary=dict(net_asset_deltas=net, child_count=2))),
+        ], 2):
+            self.append_revision(5, revision, state, extra)
+            latest = agent().get(url).json()
+            self.assertEqual((latest["revision"], latest["status"]), (revision, state))
+            self.assertEqual(send(SELL).json(), latest)
+            if state != "SUCCESS":
+                self.assertEqual(send(SELL, key=str(uuid4())).json()["error"], "unresolved_request")
+                self.assertIsNone(latest["accounting_summary"])
+            if state == "PENDING":
+                self.assertEqual(latest["wait_reason"], "INSUFFICIENT_INVENTORY")
+            if state == "UNKNOWN":
+                self.assertEqual(latest["observed_execution"]["fees"], fees)
+                self.assertIsNone(latest["outcome"])
+        self.assertEqual(latest["order_id"], "42")
+        self.assertEqual(latest["outcome"]["execution_kind"], "PARTIAL")
+        self.assertEqual(latest["outcome"]["fees"], fees)
+        self.assertEqual(latest["accounting_summary"]["net_asset_deltas"], net)
+        self.assertEqual({m["asset"]: m["delta"] for m in latest["movements"]}, net)
+        self.assertEqual([m["split_index"] for m in latest["movements"]], [0, 1])
+        key = str(uuid4())
+        buy = send(BUY, key=key).json()
+        self.append_revision(buy["seq"], 2, "FAIL", dict(error_code="BUY_PAUSED",
+                             error_details={"reason": "paused"}, outcome={"executed_base_quantity": "0",
+                             "executed_quote_quantity": "0", "fees": []}))
+        rejected = send(BUY, key=key).json()
+        self.assertEqual((rejected["status"], rejected["error_code"], rejected["reason"]),
+                         ("FAIL", "BUY_PAUSED", "paused"))
+        self.assertEqual(send(SELL).json(), latest)
+
+    def append_revision(self, initial, revision, state, extra):
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO v2.messages(stream_id,account_ref,message_id,seq,type,
+                    operation_id,revision,trader_id,submission_key,client_order_id,payload)
+                SELECT m.stream_id,m.account_ref,%s,s.next_seq,type,operation_id,%s,trader_id,
+                    submission_key,client_order_id,payload || %s::jsonb
+                FROM v2.messages m JOIN v2.streams s USING(stream_id) WHERE m.seq=%s
+            """, [str(uuid4()), revision, json.dumps(dict(extra, status=state)), initial])
+            cur.execute("UPDATE v2.streams SET next_seq=next_seq+1")
+            if state == "SUCCESS":
+                cur.execute("""
+                    INSERT INTO v2.messages(stream_id,seq,type,parent_message_id,split_index,payload)
+                    SELECT stream_id,seq+idx,'LotMovement',message_id,idx-1,data::jsonb
+                    FROM v2.messages CROSS JOIN (VALUES
+                      (1,'{"reason":"SELL","asset":"ETH","quantity_delta":"-0.1"}'),
+                      (2,'{"reason":"CASH","asset":"USDT","quantity_delta":"9.99"}')
+                    ) child(idx,data) WHERE revision=%s
+                """, [revision])
+                cur.execute("UPDATE v2.streams SET next_seq=next_seq+2")
 
     def test_concurrent_retry_and_immutable_intent(self):
         barrier = Barrier(2)

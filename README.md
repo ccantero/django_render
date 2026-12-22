@@ -1,9 +1,9 @@
 ---
 doc_id: readme
-doc_version: 1.1.59
+doc_version: 1.1.60
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
@@ -18,6 +18,7 @@ The dashboard is a **consumer/operator UI**. It must not execute trading logic, 
 ## Current Scope
 
 - Authenticated dashboard overview
+- [Agent Trading API](docs/AGENT_TRADING.md) for authenticated external BUY and discretionary TRADING SELL, stable retries and settlement evidence. Disabled until configured.
 - [Manual V2 BUY](docs/PWA_BUY.md) for staff and superusers. Requires a pinned journal target and explicit real-purchase confirmation. Review access and mobile evidence gaps before enabling.
 - Pause and resume requests from the dashboard. They record only the desired `core_botcontrol` state, require confirmation on every pause request, and keep an HTML browser on the dashboard. A failed browser request is not sent again automatically. They do not confirm that the bot applied the request.
 - Compact operator console homepage with Bot Health, Disk Usage, Inventory Integrity, and Performance Snapshot cards
@@ -681,15 +682,14 @@ The endpoint returns `{"status":"ok"}` when the Django web process is reachable.
 
 The running app version is separate from the `doc_version` headers in this
 repository. The only app-version source is the root `VERSION` file, which
-contains SemVer 3.4.0 core `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
+contains SemVer core `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
 there was no canonical app version or git tag before that file, the app is
 already in production, and the per-document `doc_version` numbers are not an
 app release sequence.
 
 `1.0.0` is the initial baseline. The MAJOR, MINOR, and PATCH rules below apply
 to behavior changes after that baseline. Introducing `VERSION`, and correcting
-the timestamp so it is only an explicit value, stay on `1.0.0`. The current
-file is `3.4.0`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive. `3.2.1` keeps each Valores usados row on one line, with the name on the left and the quote on the right, and removes the quote date and provider name from that block.
+the timestamp so it is only an explicit value, stay on `1.0.0`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive. `3.2.1` keeps each Valores usados row on one line, with the name on the left and the quote on the right, and removes the quote date and provider name from that block.
 
 Render sets `RENDER_GIT_COMMIT` at build and runtime
 ([default environment variables](https://render.com/docs/environment-variables)).

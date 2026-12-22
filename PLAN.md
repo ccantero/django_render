@@ -1,9 +1,9 @@
 ---
 doc_id: project-plan
-doc_version: 1.1.42
+doc_version: 1.1.43
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
@@ -197,6 +197,8 @@ Additional pending visibility work:
 
 ## Completed Work
 
+- [Agent Trading API](docs/AGENT_TRADING.md) for ordinary V2 journal requests and scoped status. Owner deployment and live acceptance remain separate.
+
 - Django project configured with `core`, `dashboard`, `currencyconverter`, `profile`, and `prescriptions` apps.
 - Public Galeno prescriptions hub at `/prescripciones-galeno/` with Terapias and Escolaridad Especial forms (ported with `galeno-cud-generator`; measured field overlay and capacity validation; no bot DB use).
 - Authenticated dashboard, dust/residual review, and manual correction request pages exist in `dashboard`.
@@ -258,7 +260,7 @@ Additional pending visibility work:
 - Monitoring cards exist for bot status, portfolio summary, valuation consistency, latest operation/recent trade, and drift alerts.
 - Tests cover dashboard access, manual correction permissions, form validation, model contract alignment, drift prefill behavior, and environment validation.
 - Public `/health/` liveness endpoint exists for Render keepalive/cron pings.
-- Public deploy identity is the root `VERSION` SemVer (`1.0.0` baseline, current `3.4.0`) plus short `RENDER_GIT_COMMIT` build metadata, shown in the shared footer and at `/version/`. `3.1.0` follows the operating-system color scheme and defaults to dark. `3.2.0` separates the public UVA calculator into Cuota mensual (ARS) and Deuda total (USD oficial and USD blue), formats those amounts es-AR, and shows each usable quote with its Buenos Aires date and source. `3.2.1` keeps each Valores usados row on one line and drops the quote date and provider name from that block. A Buenos Aires time is shown only from `DEPLOYED_AT` or `stamp_build`. `/health/` stays liveness-only. `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes.
+- Public deploy identity is the root `VERSION` SemVer (`1.0.0` baseline) plus short `RENDER_GIT_COMMIT` build metadata, shown in the shared footer and at `/version/`. `3.1.0` follows the operating-system color scheme and defaults to dark. `3.2.0` separates the public UVA calculator into Cuota mensual (ARS) and Deuda total (USD oficial and USD blue), formats those amounts es-AR, and shows each usable quote with its Buenos Aires date and source. `3.2.1` keeps each Valores usados row on one line and drops the quote date and provider name from that block. A Buenos Aires time is shown only from `DEPLOYED_AT` or `stamp_build`. `/health/` stays liveness-only. `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes.
 - The dashboard-created `CLOSE_LOTS_EXTERNAL_SELL` request flow was validated on 2026-05-08 with an ASIACOIN / `币安人生USDT` dust-closure case: dashboard request creation, bot CLI dry-run/confirmed apply, and post-apply dashboard state review all preserved the dashboard/bot boundary.
 
 ## P0 Safety / Correctness

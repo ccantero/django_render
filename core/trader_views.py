@@ -8,10 +8,11 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core import trader, trader_evidence
+from core import trader, trader_agent, trader_evidence
 from core.models import AppSetting, BotControl
 from core.views import _client_wants_html
 from dashboard.views import staff_or_superuser_required
@@ -60,10 +61,40 @@ def buy(request):
     })
 
 
+def _unauthorized():
+    return JsonResponse({"error": "unauthorized"}, status=401, headers={"WWW-Authenticate": "Bearer"})
+
+
+@csrf_exempt
 @never_cache
-@staff_or_superuser_required
 @require_POST
 def submit(request):
+    # Only the token-only path is exempt. Never fall back to cookies on auth failure.
+    if "Authorization" not in request.headers and request.content_type != "application/json":
+        return _submit_form(request)
+    identity = trader_agent.authenticate(request)
+    if not identity:
+        return _unauthorized()
+    if request.content_type != "application/json":
+        return JsonResponse({"error": "json_required"}, status=415)
+    try:
+        key, intent = trader_agent.parse(request)
+    except (ValueError, RecursionError):
+        return JsonResponse({"error": "invalid_request"}, status=400)
+    try:
+        result = trader.bounded(trader.publish_agent, identity, key, intent)
+    except trader.Conflict:
+        return JsonResponse({"error": "IDEMPOTENCY_CONFLICT"}, status=409)
+    except trader.Unresolved:
+        return JsonResponse({"error": "unresolved_request"}, status=409)
+    except DatabaseError:
+        return JsonResponse({"error": "journal_unavailable"}, status=503)
+    return JsonResponse(result, status=202 if result["status"] == "PENDING" else 200)
+
+
+@csrf_protect
+@staff_or_superuser_required
+def _submit_form(request):
     data = request.POST
     operation = data.get("request_id")
     try:
@@ -96,11 +127,24 @@ def submit(request):
 
 
 @never_cache
-@staff_or_superuser_required
 @require_GET
 def status(request, operation):
+    if "Authorization" not in request.headers:
+        return _session_status(request, operation)
+    identity = trader_agent.authenticate(request)
+    if not identity:
+        return _unauthorized()
+    return _status("agent", operation, identity)
+
+
+@staff_or_superuser_required
+def _session_status(request, operation):
+    return _status(request.user.pk, operation, trader.TRADER)
+
+
+def _status(owner, operation, identity):
     try:
-        result = trader.bounded(trader.lookup, request.user.pk, operation)
+        result = trader.bounded(trader.lookup, owner, operation, identity)
     except DatabaseError:
         return JsonResponse({"error": "journal_unavailable"}, status=503)
     if not result:
