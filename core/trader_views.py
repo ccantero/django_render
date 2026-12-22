@@ -97,6 +97,9 @@ def _submit_agent(request, trader_id):
         result = trader.bounded(trader.publish_agent, trader_id, key, intention)
     except trader.Conflict:
         return JsonResponse({"error": "IDEMPOTENCY_CONFLICT"}, status=409)
+    except trader.PublicationBackpressure as exc:
+        return JsonResponse({"error": "publication_backpressure", "reason": exc.reason},
+                            status=429, headers={"Retry-After": str(exc.retry_after)})
     except DatabaseError:
         return JsonResponse({"error": "journal_unavailable"}, status=503)
     code = 200 if result["status"] in ("SUCCESS", "FAIL") else 202

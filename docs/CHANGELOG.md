@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.81
+doc_version: 1.1.82
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -20,7 +20,13 @@ Bearer authentication on both Trader API routes. API status includes execution
 and settlement evidence from the journal. See the [Trader API
 configuration and acceptance runbook](AGENT_TRADING_API.md).
 
-The API uses the existing V2 wire contract and producer grants. The Worker
+Each stream allows eight new API publications per rolling minute and sixteen
+outstanding API operations across Traders and Django processes. The API
+returns retryable `429` backpressure before allocating a sequence. Replays,
+status reads, and staff publication continue through their existing paths.
+
+The API uses the existing V2 wire contract and reads the journal's publication
+timestamps through the runtime-receipt column permission. The Worker
 continues to own admission and accounting. Staff continue to use the session
 flow. Disposable PostgreSQL validation and deployment details are in the PR.
 

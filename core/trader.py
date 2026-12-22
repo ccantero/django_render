@@ -5,6 +5,7 @@ import hashlib
 import json
 import socket
 from concurrent.futures import Future
+from math import ceil
 from threading import BoundedSemaphore, Lock, Thread, local
 from time import monotonic
 from datetime import UTC, timedelta
@@ -17,10 +18,21 @@ TRADER = "pwa-test-trader"
 VERSION = "1"
 TTL = 60
 AGENT_KEY_PREFIX = "agent:"
+_PUBLICATIONS_PER_MINUTE = 8
+_OUTSTANDING_PUBLICATIONS = 16
+_PUBLICATION_WINDOW = timedelta(minutes=1)
+_MAX_PUBLICATION_TAIL = 256
 
 
 class Conflict(Exception):
     pass
+
+
+class PublicationBackpressure(Exception):
+    def __init__(self, reason, retry_after):
+        super().__init__(reason)
+        self.reason = reason
+        self.retry_after = retry_after
 
 
 # Server-side deadlines cannot interrupt a silent TCP peer or DNS stall.
@@ -312,6 +324,62 @@ def publish_agent(trader_id, idempotency_key, intention):
     return _publish(trader_id, operation, intention, agent=True)
 
 
+def _publication_snapshot(cur, stream, account):
+    # The stream tip and budget evidence must come from the same committed snapshot.
+    # History can grow, so read it before locking the stream counter.
+    cur.execute("""
+        WITH external AS MATERIALIZED (
+            SELECT m.operation_id, m.recorded_at FROM v2.messages m
+            WHERE m.stream_id=%s AND m.account_ref=%s AND m.revision=1
+              AND m.trader_id LIKE %s AND m.submission_key=%s || m.operation_id::text
+        )
+        SELECT s.next_seq,
+            (SELECT count(*) FROM external e WHERE NOT EXISTS (
+                SELECT 1 FROM v2.messages terminal
+                WHERE terminal.stream_id=s.stream_id AND terminal.operation_id=e.operation_id
+                  AND terminal.revision > 1 AND terminal.payload->>'status' IN ('SUCCESS','FAIL')
+            )),
+            ARRAY(SELECT recorded_at FROM external ORDER BY recorded_at DESC LIMIT %s)
+        FROM v2.streams s WHERE s.stream_id=%s AND s.account_ref=%s
+    """, [stream, account, AGENT_KEY_PREFIX + "%", AGENT_KEY_PREFIX,
+          _PUBLICATIONS_PER_MINUTE, stream, account])
+    snapshot = cur.fetchone()
+    if snapshot is None:
+        raise DatabaseError("Missing publication stream")
+    return snapshot
+
+
+def _check_publication_budget(cur, stream, account, snapshot, next_seq):
+    snapshot_seq, outstanding, published_at = snapshot
+    if not 0 <= next_seq - snapshot_seq <= _MAX_PUBLICATION_TAIL:
+        raise DatabaseError("Publication snapshot exceeded journal tail bound")
+
+    # The worker preserves the original Trader and submission key on each revision.
+    # Only a terminal revision releases outstanding capacity. The sequence range
+    # is bounded and uses the existing (stream_id, seq) index.
+    cur.execute("""
+        SELECT statement_timestamp(),
+            count(*) FILTER (WHERE m.revision=1)
+                - count(*) FILTER (WHERE m.revision > 1 AND m.payload->>'status' IN ('SUCCESS','FAIL')),
+            array_agg(m.recorded_at) FILTER (WHERE m.revision=1)
+        FROM v2.messages m
+        WHERE m.stream_id=%s AND m.account_ref=%s AND m.seq >= %s AND m.seq < %s
+          AND m.trader_id LIKE %s AND m.submission_key=%s || m.operation_id::text
+    """, [stream, account, snapshot_seq, next_seq, AGENT_KEY_PREFIX + "%", AGENT_KEY_PREFIX])
+    now, outstanding_change, new_publications = cur.fetchone()
+    outstanding += outstanding_change
+    if outstanding < 0:
+        raise DatabaseError("Inconsistent publication backlog")
+    if outstanding >= _OUTSTANDING_PUBLICATIONS:
+        raise PublicationBackpressure("outstanding_limit", 15)
+
+    recent = sorted(when for when in published_at + (new_publications or []) if when > now - _PUBLICATION_WINDOW)
+    if len(recent) >= _PUBLICATIONS_PER_MINUTE:
+        available_at = recent[-_PUBLICATIONS_PER_MINUTE] + _PUBLICATION_WINDOW
+        raise PublicationBackpressure("rate_limit", ceil((available_at - now).total_seconds()))
+    return now
+
+
 def _publish(owner, operation, intention, *, agent=False):
     """MessageStore.enqueue's revision-one transaction on Django's psycopg connection."""
     trader_id, key = (owner, AGENT_KEY_PREFIX + operation) if agent else (TRADER, _key(owner, operation))
@@ -353,6 +421,7 @@ def _publish(owner, operation, intention, *, agent=False):
                 OR (type='Reconciliation' AND payload->>'kind'='CORRECTION'))
         """, [stream])
         now, watermark = cur.fetchone()
+        snapshot = _publication_snapshot(cur, stream, account) if agent else None
         cur.execute("""
             SELECT next_seq, accounting_rules_version FROM v2.streams
             WHERE stream_id=%s AND account_ref=%s FOR UPDATE
@@ -365,8 +434,9 @@ def _publish(owner, operation, intention, *, agent=False):
         if existing := replay():
             return existing
 
-        # A human PWA confirmation must use the next ID in that operator's flow.
-        if not agent and operation != next_operation(owner, current(owner)):
+        if agent:
+            now = _check_publication_budget(cur, stream, account, snapshot, seq)
+        elif operation != next_operation(owner, current(owner)):
             raise Conflict
 
         _check_deadline()

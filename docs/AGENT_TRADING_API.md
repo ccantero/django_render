@@ -1,6 +1,6 @@
 ---
 doc_id: agent-trading-api
-doc_version: 1.0.1
+doc_version: 1.1.0
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -21,7 +21,9 @@ stream per deployment.
 Keep `V2_STREAM_ID`, `V2_ACCOUNT_REF`, and the existing journal producer
 connection verified against the intended Worker. The SQL permissions and
 connection setup are documented in the [manual BUY runbook](PWA_BUY.md#connection-and-authorization).
-This API uses the same journal grants and requires no database migration.
+The producer also needs `SELECT` on `v2.messages.recorded_at`, the existing
+runtime-receipt permission, to measure the publication window. No database
+migration is required.
 
 In Render's environment settings, set `TRADER_API_TOKEN_DIGESTS` to a JSON
 object with the same stream UUID and account reference as the deployment pins.
@@ -105,7 +107,7 @@ following fields only when the referenced evidence is available.
 The entire UTF-8 JSON body is limited to 64 KiB and 12 levels of nesting.
 Use decimal strings for measurement values. JSON floating-point numbers and
 duplicate keys are rejected. Omit `context` when the Trader has no decision
-evidence. The journal then records the server receipt clock and actual journal
+evidence. The journal then records the database publication time and journal
 watermark, marks the context `receipt_only`, and stores empty observation,
 finding, and position arrays. Django never supplies market observations. The
 Worker applies a 60-second expiry and evidence-age limit with zero allowed
@@ -143,6 +145,7 @@ The submit response supplies the status route in `Location`. Send
 | `409` | `IDEMPOTENCY_CONFLICT` |
 | `413` | `request_too_large` |
 | `415` | `unsupported_media_type` |
+| `429` | `publication_backpressure` with a `reason` and `Retry-After` in seconds |
 | `503` | `journal_unavailable`. Publication may have committed. |
 
 Both routes return the same operation representation. `operation_id` and
@@ -172,6 +175,36 @@ information. `movements` identifies the committed settlement children with
 the child's message ID, sequence, split index, reason, asset, signed quantity
 delta, lot ID, and cost fields. `movements` is empty before settlement and on
 `FAIL`. Monetary quantities returned by the journal use decimal strings.
+
+## Publication backpressure
+
+All API Traders and Django processes share a budget per journal stream.
+The stream accepts up to **8 new API publications in a rolling 60-second
+window** and up to **16 outstanding API operations**. The rate averages
+one new request every 7.5 seconds. The outstanding ceiling allows two full
+publication windows of unresolved work if the VPS Worker stalls, while
+leaving room for independent BUY and SELL intentions. These are infrastructure
+limits on journal writes. The Worker evaluates and orders trade execution.
+
+An outstanding operation occupies a slot until the Worker writes `SUCCESS`
+or `FAIL`, including when its publication has expired. Publications still count
+toward the rolling rate after settlement. Django reads the history before
+locking the stream counter and checks the bounded range of new rows under the
+lock before appending. If that range exceeds 256 rows, the API returns the
+existing retryable `503` so the client can retry against a fresh snapshot.
+
+An HTTP `429` consumes no journal sequence and writes no row. The JSON
+`error` is `publication_backpressure`. The `reason` and `Retry-After` header
+guide retries.
+
+| `reason` | Retry guidance |
+| --- | --- |
+| `rate_limit` | `Retry-After` gives the rounded-up seconds until the current window can admit another publication. |
+| `outstanding_limit` | Wait at least `Retry-After` seconds (15), then retry. A Worker terminal revision must release capacity. |
+
+Retry the same body and key from the original request. Same-key replays and
+status reads remain available under the existing connection safeguards. The
+human PWA uses its existing publication flow and does not consume this budget.
 
 ## Minimal clients
 

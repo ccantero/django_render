@@ -522,31 +522,124 @@ class BuyJournal(TransactionTestCase):
 
     @AGENTS
     def test_agent_concurrent_distinct_intentions_publish_independently(self):
-        barrier = Barrier(2)
-        intentions = [(BUY, "buy-intent"), (SELL, "sell-intent")]
-
-        def submit(intention):
-            try:
-                barrier.wait(timeout=5)
-                response = agent_post(*intention)
-                return response.status_code, response.json()
-            finally:
-                connections.close_all()
-
-        with ThreadPoolExecutor(2) as pool:
-            responses = list(pool.map(submit, intentions))
+        intentions = [(BUY, "buy-intent", AGENT_TOKEN), (SELL, "sell-intent", AGENT_TOKEN)]
+        responses = [(response.status_code, response.json())
+                     for response in self._concurrent_agent_posts(intentions)]
         self.assertEqual([code for code, _ in responses], [202, 202])
         buy, sell = [result for _, result in responses]
         self.assertNotEqual(buy["operation_id"], sell["operation_id"])
         self.assertEqual({buy["seq"], sell["seq"]}, {5, 6})
-        for (body, key), (_, result) in zip(intentions, responses):
+        for (body, key, token), (_, result) in zip(intentions, responses):
             self.assertEqual(result["status"], "PENDING")
             self.assertEqual(result["trader_id"], "agent:alpha")
             self.assertEqual(result["requested"]["operation"], body["operation"])
-            self.assertEqual(agent_post(body, key=key).json(), result)
+            self.assertEqual(agent_post(body, key=key, token=token).json(), result)
         with connection.cursor() as cur:
             cur.execute("SELECT next_seq FROM v2.streams WHERE stream_id=%s", [STREAM])
             self.assertEqual(cur.fetchone(), (7,))
+
+    def _concurrent_agent_posts(self, intentions):
+        barrier = Barrier(len(intentions))
+
+        def synchronize_at_stream_lock(execute, sql, params, many, context):
+            if "FROM v2.streams" in sql and "FOR UPDATE" in sql:
+                barrier.wait(timeout=5)
+            return execute(sql, params, many, context)
+
+        def submit(intention):
+            try:
+                with connection.execute_wrapper(synchronize_at_stream_lock):
+                    return agent_post(*intention)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(len(intentions)) as pool:
+            return list(pool.map(submit, intentions))
+
+    def _journal_size(self):
+        with connection.cursor() as cur:
+            cur.execute("""
+                SELECT next_seq, (SELECT count(*) FROM v2.messages WHERE stream_id=%s)
+                FROM v2.streams WHERE stream_id=%s
+            """, [STREAM, STREAM])
+            return cur.fetchone()
+
+    @AGENTS
+    def test_agent_stream_rate_is_shared_and_replay_bypasses_it(self):
+        earlier = []
+        for index in range(7):
+            token = AGENT_TOKEN if index % 2 else OTHER_TOKEN
+            response = agent_post(key=f"earlier-{index}", token=token)
+            self.assertEqual(response.status_code, 202)
+            earlier.append(response.json())
+
+        candidates = [(BUY, "competing-buy", AGENT_TOKEN), (SELL, "competing-sell", OTHER_TOKEN)]
+        responses = self._concurrent_agent_posts(candidates)
+        self.assertEqual(sorted(response.status_code for response in responses), [202, 429])
+        rejected = next(index for index, response in enumerate(responses) if response.status_code == 429)
+        self.assertEqual(responses[rejected].json(), {"error": "publication_backpressure", "reason": "rate_limit"})
+        self.assertIn(int(responses[rejected].headers["Retry-After"]), range(1, 61))
+        size = (13, 12)  # Four fixture rows plus eight accepted publications.
+        self.assertEqual(self._journal_size(), size)
+
+        self.assertEqual(agent_post(*candidates[rejected]).status_code, 429)
+        self.assertEqual(agent_post(key="earlier-0", token=OTHER_TOKEN).json(), earlier[0])
+        self.assertEqual(agent_get(earlier[0]["operation_id"], OTHER_TOKEN).json(), earlier[0])
+        conflict = agent_post(SELL, key="earlier-0", token=OTHER_TOKEN)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["error"], "IDEMPOTENCY_CONFLICT")
+        self.assertEqual(self._journal_size(), size)
+
+        # Human BUYs use their existing flow even when external publications are limited.
+        self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 202)
+        self.assertEqual(self._journal_size(), (14, 13))
+        with connection.cursor() as cur:
+            cur.execute("UPDATE v2.messages SET recorded_at=statement_timestamp()-interval '61 seconds' "
+                        "WHERE operation_id=%s AND revision=1", [earlier[0]["operation_id"]])
+        self.assertEqual(agent_post(*candidates[rejected]).status_code, 202)
+        self.assertEqual(self._journal_size(), (15, 14))
+
+    @AGENTS
+    def test_agent_outstanding_ceiling_releases_only_after_terminal_revision(self):
+        def age_publications():
+            with connection.cursor() as cur:
+                cur.execute("""
+                    UPDATE v2.messages
+                    SET recorded_at=statement_timestamp()-interval '2 minutes',
+                        payload=jsonb_set(payload, '{requested,expires_at}',
+                            '"2000-01-01T00:00:00Z"'::jsonb)
+                    WHERE revision=1 AND trader_id LIKE 'agent:%'
+                """)
+
+        earlier = []
+        for index in range(15):
+            if index == 8:
+                age_publications()
+            response = agent_post(key=f"unresolved-{index}")
+            self.assertEqual(response.status_code, 202)
+            earlier.append(response.json()["operation_id"])
+        age_publications()
+        self._agent_revision(earlier[0], 2, {"status": "SUBMITTING"})
+        self._agent_revision(earlier[0], 3, {"status": "UNKNOWN", "error_code": "EXTERNAL_OUTCOME_UNKNOWN"})
+
+        candidates = [(SELL, "first-sell", AGENT_TOKEN), (SELL, "second-sell", OTHER_TOKEN)]
+        responses = self._concurrent_agent_posts(candidates)
+        self.assertEqual(sorted(response.status_code for response in responses), [202, 429])
+        rejected = next(index for index, response in enumerate(responses) if response.status_code == 429)
+        self.assertEqual(responses[rejected].json(),
+                         {"error": "publication_backpressure", "reason": "outstanding_limit"})
+        self.assertEqual(responses[rejected].headers["Retry-After"], "15")
+        size = (23, 22)  # Four fixture rows, sixteen publications, and two revisions.
+        self.assertEqual(self._journal_size(), size)
+        self.assertEqual(agent_post(*candidates[rejected]).status_code, 429)
+        self.assertEqual(agent_post(key="unresolved-0").json()["status"], "UNKNOWN")
+        self.assertEqual(self._journal_size(), size)
+        self.assertEqual(self.client.post(SUBMIT, self.data).status_code, 202)
+
+        self._agent_revision(earlier[0], 4, {"status": "FAIL", "error_code": "EXCHANGE_ZERO_EXECUTION"})
+        self.assertEqual(agent_post(*candidates[rejected]).status_code, 202)
+        self.assertEqual(self._journal_size(), (26, 25))
+        self.assertEqual(agent_post(SELL, key="third-sell").status_code, 429)
 
     @AGENTS
     def test_agent_can_publish_sell_while_buy_is_pending_or_unknown(self):
