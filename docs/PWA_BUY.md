@@ -1,17 +1,17 @@
 ---
 doc_id: pwa-buy
-doc_version: 1.1.2
+doc_version: 1.1.3
 schema_version: unknown
 runtime_min_version: 3.4.0
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
 # Manual V2 BUY from the PWA
 
-**Production acceptance is outstanding.** The BUY can spend real funds. Keep
-publication disabled until the owner approves the target and access, and the
-evidence below is available on mobile.
+The owner reports an executed and accounted manual BUY. Each new BUY
+can spend real funds and needs human confirmation. See the separate
+[Agent Trading API](AGENT_TRADING.md) for Bearer requests and acceptance.
 
 ## Connection and authorization
 
@@ -77,7 +77,7 @@ UPDATE/DELETE or Worker role membership is required. No grants are applied.
 The [ordinary producer contract](https://github.com/ccantero/binancebot/blob/0c8b59f159c695fae442d809c99943724a702ab7/docs/v2/DATA_CONTRACT.md#ordinary-producers)
 uses `MessageStore.enqueue`. Django uses psycopg2. The release's store uses
 psycopg 3 and imports the bot source tree. `core/trader.py` implements only the
-initial BUY portion of that PostgreSQL transaction. It uses wire 0.0.1,
+ordinary request publication portion of that PostgreSQL transaction. It uses wire 0.0.1,
 stream rules 0.0.1 or 0.0.2, a sorted UTF-8 SHA-256 body hash and a V2
 Base32 client ID. The Worker owns PAUSE enforcement, funds, capacity,
 market data, admission, execution, recovery and accounting.

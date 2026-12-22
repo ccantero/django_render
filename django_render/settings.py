@@ -59,6 +59,7 @@ TELEGRAM_DELIVERY_TIMEOUT_SECONDS = env.int('TELEGRAM_DELIVERY_TIMEOUT_SECONDS',
 PORTFOLIO_STATUS_MAX_SNAPSHOTS = env.int('PORTFOLIO_STATUS_MAX_SNAPSHOTS', default=512)
 # Dedicated bearer secret for the read-only bot diagnostics API. Keep unset to disable access.
 BOT_DIAGNOSTICS_API_TOKEN = env.str('BOT_DIAGNOSTICS_API_TOKEN', default='')
+V2_TRADER_TOKEN_HASHES = env.str("V2_TRADER_TOKEN_HASHES", default="")
 
 # Explicitly pin the existing Worker timeline on the default connection.
 V2_STREAM_ID = env.str("V2_STREAM_ID", default="")

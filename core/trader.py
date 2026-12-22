@@ -1,4 +1,4 @@
-"""Trusted BUY producer for BinanceBot 0c8b59f. No admission or execution here."""
+"""Trusted ordinary BUY/SELL producer for BinanceBot V2. No admission or execution here."""
 
 import base64
 import hashlib
@@ -7,7 +7,7 @@ import socket
 from concurrent.futures import Future
 from threading import BoundedSemaphore, Lock, Thread, local
 from time import monotonic
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid5
 
 from django.conf import settings
@@ -19,6 +19,10 @@ TTL = 60
 
 
 class Conflict(Exception):
+    pass
+
+
+class Unresolved(Exception):
     pass
 
 
@@ -127,7 +131,7 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
-def _payload(account, owner, operation, symbol, budget, now, watermark):
+def _payload(account, owner, operation, identity, intent, now, watermark):
     """Wire 0.0.1 Request._payload and canonical_body, then revision fields."""
     def stamp(value):
         return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
@@ -139,16 +143,25 @@ def _payload(account, owner, operation, symbol, budget, now, watermark):
         "observations": [], "finding_ids": [], "missing_inputs": ["market", "positions"],
         "positions": [], "policy_version": "manual-v1",
     }
+    requested = intent.copy()
+    if identity != TRADER:
+        supplied = requested.pop("context", None)
+        context.update(policy_version="agent-v1", clock_source="trader" if supplied else "journal")
+        if supplied:
+            context.update(supplied)
+            if supplied["observations"]:
+                context["missing_inputs"] = ["positions"]
+        requested.setdefault("reason", "External Trader " + intent["operation"])
+        if intent["operation"] == "SELL":
+            requested.update(inventory_scope="TRADING", intent="DISCRETIONARY")
+    requested.update(
+        created_at=clock, expires_at=stamp(now + timedelta(seconds=TTL)),
+        decision_watermark=watermark, max_state_lag=0,
+        max_observation_age_seconds=TTL, context=context,
+    )
     body = {
-        "account_ref": account, "trader_id": TRADER, "trader_version": VERSION,
-        "submission_key": _key(owner, operation),
-        "requested": {
-            "operation": "BUY", "symbol": symbol, "quote_budget": budget,
-            "created_at": clock, "expires_at": stamp(now + timedelta(seconds=TTL)),
-            "decision_watermark": watermark, "max_state_lag": 0,
-            "max_observation_age_seconds": TTL, "context": context,
-            "reason": "Confirmed manual PWA BUY",
-        },
+        "account_ref": account, "trader_id": identity, "trader_version": VERSION,
+        "submission_key": _key(owner, operation), "requested": requested,
     }
     digest = hashlib.sha256(_json(body).encode()).hexdigest()
     client_id = "V2" + base64.b32encode(UUID(operation).bytes).decode().rstrip("=")
@@ -191,7 +204,7 @@ def _execution(data):
     if not data:
         return None
     facts = {k: data[k] for k in (
-        "symbol", "order_id", "exchange_status", "execution_kind", "evidence_hash",
+        "symbol", "order_id", "exchange", "complete", "exchange_status", "execution_kind", "evidence_hash",
         "executed_base_quantity", "executed_quote_quantity", "fees",
         "executed_at_start", "executed_at_end", "fill_conflict", "omitted_fill_count",
     ) if k in data}
@@ -203,17 +216,17 @@ def _execution(data):
     return facts
 
 
-def lookup(owner, operation):
+def lookup(owner, operation, identity=TRADER):
     stream, account = target()
     with _journal().cursor() as cur:
         cur.execute("""
             SELECT message_id, revision, client_order_id, payload::text, seq
             FROM v2.messages
-            WHERE stream_id=%s AND account_ref=%s AND type='BuyRequest'
+            WHERE stream_id=%s AND account_ref=%s AND type IN ('BuyRequest','SellRequest')
               AND operation_id=%s AND revision IS NOT NULL
               AND trader_id=%s AND submission_key=%s
             ORDER BY revision DESC LIMIT 1
-        """, [stream, account, operation, TRADER, _key(owner, operation)])
+        """, [stream, account, operation, identity, _key(owner, operation)])
         row = cur.fetchone()
         if not row:
             return None
@@ -227,7 +240,9 @@ def lookup(owner, operation):
         result = {
             "published": True, "request_id": str(operation), "operation_id": str(operation),
             "message_id": str(message), "revision": revision, "client_order_id": client_id,
-            "symbol": requested["symbol"], "quote_budget": requested["quote_budget"],
+            "trader_id": identity, "requested": requested, "operation": requested["operation"],
+            "symbol": requested["symbol"], "quote_budget": requested.get("quote_budget"),
+            "planned_to_sell": requested.get("planned_to_sell"),
             "expires_at": requested["expires_at"], "status": payload["status"],
             "error_code": payload["error_code"], "reason": details.get("reason"),
             "wait_reason": admission.get("wait_reason"),
@@ -239,23 +254,44 @@ def lookup(owner, operation):
         if payload["status"] == "SUCCESS":
             cur.execute("""
                 SELECT payload->>'reason', payload->>'asset', payload->>'quantity_delta',
-                       payload->>'lot_id'
+                       payload->>'lot_id', message_id, seq, split_index
                 FROM v2.messages WHERE stream_id=%s AND parent_message_id=%s
                   AND type='LotMovement' ORDER BY split_index
             """, [stream, message])
             result["movements"] = [
-                dict(reason=reason, asset=asset, delta=delta, lot_id=lot)
-                for reason, asset, delta, lot in cur.fetchall()
+                dict(reason=reason, asset=asset, delta=delta, lot_id=lot,
+                     message_id=str(child) if child else None, seq=child_seq, split_index=index)
+                for reason, asset, delta, lot, child, child_seq, index in cur.fetchall()
             ]
         return result
 
 
 def publish(owner, operation, symbol, budget):
+    intent = dict(operation="BUY", symbol=symbol, quote_budget=budget, reason="Confirmed manual PWA BUY")
+    return _publish(owner, operation, TRADER, intent)
+
+
+def publish_agent(identity, key, intent):
+    stream, account = target()
+    operation = str(uuid5(UUID(stream), _json([account, identity, key])))
+    return _publish("agent", operation, identity, intent)
+
+
+def _publish(owner, operation, identity, intent):
     """MessageStore.enqueue's revision-one transaction on Django's psycopg2 connection."""
     def replay():
-        existing = lookup(owner, operation)
-        if existing and (existing["symbol"], existing["quote_budget"]) != (symbol, budget):
-            raise Conflict
+        existing = lookup(owner, operation, identity)
+        if existing:
+            saved = existing["requested"]
+            if identity == TRADER:
+                if (saved["symbol"], saved["quote_budget"]) != (intent["symbol"], intent["quote_budget"]):
+                    raise Conflict
+            else:
+                # Compare at the original decision cut, never at the current journal tip.
+                expected, _ = _payload(account, owner, operation, identity, intent,
+                                       datetime.fromisoformat(saved["created_at"]), saved["decision_watermark"])
+                if saved != expected["requested"]:
+                    raise Conflict
         return existing
 
     stream, account = target()
@@ -292,23 +328,42 @@ def publish(owner, operation, symbol, budget):
             return existing
 
         # Serialise against different IDs as well as retries of the same ID.
-        if operation != next_operation(owner, current(owner)):
-            raise Conflict
+        if identity == TRADER:
+            if operation != next_operation(owner, current(owner)):
+                raise Conflict
+        else:
+            # One outstanding operation per agent. All new keys pass this gate
+            # under the stream lock, so only the last publication can be open.
+            cur.execute("""
+                SELECT latest.payload->>'status'
+                FROM v2.messages latest
+                WHERE latest.stream_id=%s AND latest.revision IS NOT NULL
+                  AND latest.operation_id=(
+                      SELECT operation_id FROM v2.messages
+                      WHERE stream_id=%s AND account_ref=%s AND trader_id=%s AND revision=1
+                      ORDER BY seq DESC LIMIT 1
+                  )
+                ORDER BY latest.revision DESC LIMIT 1
+            """, [stream, stream, account, identity])
+            prior = cur.fetchone()
+            if prior and prior[0] not in ("SUCCESS", "FAIL"):
+                raise Unresolved
 
         _check_deadline()
-        payload, digest = _payload(account, owner, operation, symbol, budget, now, watermark)
+        payload, digest = _payload(account, owner, operation, identity, intent, now, watermark)
         cur.execute("""
             INSERT INTO v2.messages
               (stream_id, account_ref, message_id, seq, type, contract_version,
                accounting_rules_version, recorded_at, operation_id, revision, payload,
                body_hash, trader_id, submission_key, client_order_id)
-            VALUES (%s,%s,%s,%s,'BuyRequest','0.0.1',%s,%s,%s,1,%s::jsonb,%s,%s,%s,%s)
-        """, [stream, account, str(uuid4()), seq, rules, now, operation, _json(payload),
-              digest, TRADER, payload["submission_key"], payload["client_order_id"]])
+            VALUES (%s,%s,%s,%s,%s,'0.0.1',%s,%s,%s,1,%s::jsonb,%s,%s,%s,%s)
+        """, [stream, account, str(uuid4()), seq, intent["operation"].title() + "Request",
+              rules, now, operation, _json(payload), digest, identity,
+              payload["submission_key"], payload["client_order_id"]])
         cur.execute("UPDATE v2.streams SET next_seq=next_seq+1 WHERE stream_id=%s", [stream])
         if cur.rowcount != 1:
             raise DatabaseError("Stream update failed")
-        result = lookup(owner, operation)
+        result = lookup(owner, operation, identity)
         if result is None:
             raise DatabaseError("Missing publication")
         _check_deadline()

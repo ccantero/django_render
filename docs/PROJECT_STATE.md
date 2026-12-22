@@ -1,9 +1,9 @@
 ---
 doc_id: project-state
-doc_version: 1.1.64
+doc_version: 1.1.65
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
@@ -11,8 +11,9 @@ source_repo: django_render
 
 ## External Trader
 
-[Manual V2 BUY](PWA_BUY.md) targets the existing Worker journal. Production
-connectivity, grants, execution and V2 portfolio visibility remain unverified.
+The owner reports one executed and accounted production [manual V2 BUY](PWA_BUY.md).
+The [Agent Trading API](AGENT_TRADING.md) shares the journal and requires
+separate credentials and acceptance. No portfolio API is included.
 The manual page can show balances and the purchase lot at a verified V2 cut
 when the required read access and recent evidence exist. Control seguro
 can request internal ON/OFF and verify a matching runtime receipt with
@@ -106,7 +107,7 @@ there.
 The results are one themed card: Cuota mensual in ARS, and Deuda total in USD oficial and USD blue. Valores usados shows UVA, USD oficial, and USD blue on one line each, with the name on the left and the es-AR quote on the right. The quote does not wrap away from its `$`. That block does not show the quote date or the provider name. When a quote is missing or not greater than zero, the page says `no disponible` and does not invent a figure. Amounts on this page use es-AR formatting. The service worker cache name is `calculadora-uva-v4`.
 
 The deployed app version is SemVer in the root `VERSION` file. `1.0.0` is the
-initial baseline and `3.4.0` is the current release. `1.1.0` added the pause/resume request flow; `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes. `2.2.0` adds the public Galeno Terapias Ambulatorias prescription PDF form. `2.2.1` corrects Galeno PDF field alignment, measured text fitting, periodo slot rendering, and form validation for month/capacity errors. `2.2.2` fills periodo day blanks from month boundaries (first/last calendar day) with centered day/month/year slots. `2.2.3` adds a shared navbar link **Prescripciones médicas** to `/terapias-ambulatorias/`. `2.2.4` makes the prescription form extend the shared `base.html` layout so that navigation remains on the form page. `2.3.0` adds the public Escolaridad Especial prescription PDF form and a shared **Prescripciones Galeno** hub at `/prescripciones-galeno/` that chooses between Terapias and Escolaridad. `3.0.0` requires staff or superuser for bot pause, resume, and status, denies anonymous access to `/api/profiles/`, and limits public Galeno PDF posts. `3.1.0` follows the operating-system color scheme, with dark as the default, on the shared layout, passkey surfaces, Galeno forms, and the calculator manifest. `3.2.0` clarifies the public UVA calculator without changing the arithmetic for usable rates. `3.2.1` shows each Valores usados quote on one line and does not show the quote date or the provider name in that block. Those release
+initial baseline. `1.1.0` added the pause/resume request flow; `2.0.0` requires confirmation on every pause POST. `2.1.0` adds read-only Telegram position generation modes. `2.2.0` adds the public Galeno Terapias Ambulatorias prescription PDF form. `2.2.1` corrects Galeno PDF field alignment, measured text fitting, periodo slot rendering, and form validation for month/capacity errors. `2.2.2` fills periodo day blanks from month boundaries (first/last calendar day) with centered day/month/year slots. `2.2.3` adds a shared navbar link **Prescripciones médicas** to `/terapias-ambulatorias/`. `2.2.4` makes the prescription form extend the shared `base.html` layout so that navigation remains on the form page. `2.3.0` adds the public Escolaridad Especial prescription PDF form and a shared **Prescripciones Galeno** hub at `/prescripciones-galeno/` that chooses between Terapias and Escolaridad. `3.0.0` requires staff or superuser for bot pause, resume, and status, denies anonymous access to `/api/profiles/`, and limits public Galeno PDF posts. `3.1.0` follows the operating-system color scheme, with dark as the default, on the shared layout, passkey surfaces, Galeno forms, and the calculator manifest. `3.2.0` clarifies the public UVA calculator without changing the arithmetic for usable rates. `3.2.1` shows each Valores usados quote on one line and does not show the quote date or the provider name in that block. Those release
 numbers are not the per-document `doc_version`. The shared base footer and `GET /version/` show that version
 and a 7-character `RENDER_GIT_COMMIT` build suffix or `dev`. A Buenos Aires
 clock time is included only when `DEPLOYED_AT` or `python manage.py stamp_build`

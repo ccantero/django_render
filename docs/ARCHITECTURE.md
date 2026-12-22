@@ -1,9 +1,9 @@
 ---
 doc_id: architecture
-doc_version: 1.1.41
+doc_version: 1.1.42
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-22
 source_repo: django_render
 ---
 
@@ -48,6 +48,7 @@ It provides visibility, review, and request workflows over bot-owned database ta
 - Display grouped dust/residual signals with operator guidance.
 - Record manual review state.
 - Create explicit `PENDING` manual correction requests.
+- Authenticate [external agents](AGENT_TRADING.md) on the Trader endpoints only. Serialize ordinary BUY and TRADING SELL publication and retries with the existing journal stream lock. The Worker owns admission and settlement.
 - Publish [confirmed external BUYs](PWA_BUY.md) in the V2 journal and show the originating operator the latest revision and settlement children.
 - The journal holds the current intent across sessions. On demand, read the selected balances and purchase lot from the anchored V2 projection. Treat Worker health and live capacity as unverified without their own evidence.
 
