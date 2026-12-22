@@ -11,7 +11,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
-from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from core import trader, trader_agent, trader_evidence
@@ -65,25 +64,23 @@ def buy(request):
 
 @never_cache
 @csrf_exempt
-@sensitive_variables("authorization")
 def submit(request):
     # JSON and explicit API attempts cannot fall back to Django session credentials.
-    authorization = request.headers.get("Authorization", "").split()
-    if (request.content_type == "application/json" or "Idempotency-Key" in request.headers
-            or (len(authorization) == 2 and trader_agent.TOKEN.fullmatch(authorization[1]))):
-        return _submit_agent(request)
+    if ("Authorization" in request.headers or request.content_type == "application/json"
+            or "Idempotency-Key" in request.headers):
+        return _agent_request(request, _submit_agent)
     return _submit_form(request)
 
 
-def _unauthorized():
-    return JsonResponse({"error": "unauthorized"}, status=401, headers={"WWW-Authenticate": "Bearer"})
+def _agent_request(request, view, *args):
+    trader_id = trader_agent.bearer_trader(request)
+    if trader_id is None:
+        return JsonResponse({"error": "unauthorized"}, status=401, headers={"WWW-Authenticate": "Bearer"})
+    return view(request, trader_id, *args)
 
 
 @require_POST
-def _submit_agent(request):
-    trader_id = trader_agent.bearer_trader(request)
-    if trader_id is None:
-        return _unauthorized()
+def _submit_agent(request, trader_id):
     if request.content_type != "application/json":
         return JsonResponse({"error": "unsupported_media_type"}, status=415)
     key = request.headers.get("Idempotency-Key", "")
@@ -100,8 +97,6 @@ def _submit_agent(request):
         result = trader.bounded(trader.publish_agent, trader_id, key, intention)
     except trader.Conflict:
         return JsonResponse({"error": "IDEMPOTENCY_CONFLICT"}, status=409)
-    except trader.UnresolvedRequest as exc:
-        return JsonResponse({"error": "unresolved_request", "operation_id": str(exc)}, status=409)
     except DatabaseError:
         return JsonResponse({"error": "journal_unavailable"}, status=503)
     code = 200 if result["status"] in ("SUCCESS", "FAIL") else 202
@@ -145,22 +140,21 @@ def _submit_form(request):
 
 
 @never_cache
+@csrf_exempt
 def status(request, operation):
     if "Authorization" in request.headers or (
         request.headers.get("Accept") == "application/json" and not request.user.is_authenticated
     ):
-        return _status_agent(request, operation)
+        return _agent_request(request, _status_agent, operation)
     return _status_session(request, operation)
 
 
 @require_GET
-def _status_agent(request, operation):
-    trader_id = trader_agent.bearer_trader(request)
-    if trader_id is None:
-        return _unauthorized()
+def _status_agent(request, trader_id, operation):
     return _request_status(trader.lookup_agent, trader_id, operation)
 
 
+@csrf_protect
 @staff_or_superuser_required
 @require_GET
 def _status_session(request, operation):

@@ -153,13 +153,41 @@ class BuyViews(TestCase):
         for client, code in [(Client(), 302), (Client(), 403)]:
             if code == 403:
                 client.force_login(operator("reader@example.org", False))
-            for method, path in [(client.get, PAGE), (client.post, SUBMIT)]:
-                self.assertEqual(method(path, HTTP_AUTHORIZATION="Bearer diagnostic").status_code, code)
+            self.assertEqual(client.get(PAGE, HTTP_AUTHORIZATION="Bearer diagnostic").status_code, code)
+            self.assertEqual(client.post(SUBMIT).status_code, code)
             self.assertEqual(client.get(status_url(uuid4())).status_code, code)
         csrf = Client(enforce_csrf_checks=True)
         csrf.force_login(self.owner)
         self.assertEqual(csrf.post(SUBMIT).status_code, 403)
         self.assertEqual(self.client.get(SUBMIT).status_code, 405)
+
+    @AGENTS
+    @patch("core.trader.current", return_value=None)
+    def test_authorization_header_selects_api_even_with_valid_staff_session(self, current):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        operation = client.get(PAGE).context["request_id"]
+        form = dict(request_id=operation, symbol="ETHUSDT", quote_budget="10", confirm="yes")
+        csrf = {"X-CSRFToken": client.cookies["csrftoken"].value}
+        with patch("core.trader.publish", return_value={"status": "PENDING"}) as publish:
+            for authorization in ("", "Bearer", "Bearer wrong", "Basic invalid", f"Bearer {DIAGNOSTICS_TOKEN}"):
+                for method, path in [(client.post, SUBMIT), (client.get, SUBMIT),
+                                     (client.get, status_url(operation)), (client.post, status_url(operation))]:
+                    with self.subTest(authorization=authorization, method=method.__name__, path=path):
+                        response = method(path, form, headers={**csrf, "Authorization": authorization})
+                        self.assertEqual(response.status_code, 401)
+                        self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+            self.assertEqual(client.post(SUBMIT, form, HTTP_AUTHORIZATION="Bearer wrong").status_code, 401)
+            self.assertEqual(client.post(status_url(operation), HTTP_AUTHORIZATION="Bearer wrong").status_code, 401)
+            headers = {"Authorization": f"Bearer {AGENT_TOKEN}"}
+            self.assertEqual(client.post(SUBMIT, form, headers=headers).status_code, 415)
+            self.assertEqual(client.get(SUBMIT, headers=headers).status_code, 405)
+            self.assertEqual(client.post(status_url(operation), headers=headers).status_code, 405)
+            self.assertEqual(client.post(SUBMIT, form).status_code, 403)
+            self.assertEqual(client.post(status_url(operation)).status_code, 403)
+            publish.assert_not_called()
+            self.assertEqual(client.post(SUBMIT, form, headers=csrf).status_code, 202)
+            publish.assert_called_once_with(self.owner.pk, operation, "ETHUSDT", "10")
 
     @AGENTS
     def test_agent_authentication_and_privilege_boundaries(self):
@@ -465,9 +493,6 @@ class BuyJournal(TransactionTestCase):
         self.assertEqual(self.client.get(status_url(operation)).status_code, 404)
         self.assertEqual(agent_post(dict(BUY, quote_budget="11")).json()["error"], "IDEMPOTENCY_CONFLICT")
         self.assertEqual(agent_post(SELL).status_code, 409)
-        blocked = agent_post(key="different-key")
-        self.assertEqual(blocked.status_code, 409)
-        self.assertEqual(blocked.json(), {"error": "unresolved_request", "operation_id": operation})
         with connection.cursor() as cur:
             cur.execute("SELECT count(*) FROM v2.messages WHERE revision=1")
             self.assertEqual(cur.fetchone(), (1,))
@@ -494,6 +519,53 @@ class BuyJournal(TransactionTestCase):
                 self.assertNotEqual(new_stream["operation_id"], operation)
                 self.assertEqual(new_stream["stream_id"], other_stream)
                 self.assertEqual(agent_get(operation, ROTATED_TOKEN).status_code, 404)
+
+    @AGENTS
+    def test_agent_concurrent_distinct_intentions_publish_independently(self):
+        barrier = Barrier(2)
+        intentions = [(BUY, "buy-intent"), (SELL, "sell-intent")]
+
+        def submit(intention):
+            try:
+                barrier.wait(timeout=5)
+                response = agent_post(*intention)
+                return response.status_code, response.json()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(submit, intentions))
+        self.assertEqual([code for code, _ in responses], [202, 202])
+        buy, sell = [result for _, result in responses]
+        self.assertNotEqual(buy["operation_id"], sell["operation_id"])
+        self.assertEqual({buy["seq"], sell["seq"]}, {5, 6})
+        for (body, key), (_, result) in zip(intentions, responses):
+            self.assertEqual(result["status"], "PENDING")
+            self.assertEqual(result["trader_id"], "agent:alpha")
+            self.assertEqual(result["requested"]["operation"], body["operation"])
+            self.assertEqual(agent_post(body, key=key).json(), result)
+        with connection.cursor() as cur:
+            cur.execute("SELECT next_seq FROM v2.streams WHERE stream_id=%s", [STREAM])
+            self.assertEqual(cur.fetchone(), (7,))
+
+    @AGENTS
+    def test_agent_can_publish_sell_while_buy_is_pending_or_unknown(self):
+        response = agent_post(BUY, key="buy-intent")
+        self.assertEqual(response.status_code, 202)
+        buy = response.json()["operation_id"]
+        for state, quantity in [("PENDING", "0.1"), ("UNKNOWN", "0.2")]:
+            with self.subTest(state=state):
+                if state == "UNKNOWN":
+                    self._agent_revision(buy, 2, {"status": "SUBMITTING"})
+                    self._agent_revision(buy, 3, {"status": "UNKNOWN", "error_code": "EXTERNAL_OUTCOME_UNKNOWN"})
+                self.assertEqual(agent_get(buy).json()["status"], state)
+                response = agent_post(dict(SELL, base_quantity=quantity), key=f"sell-during-{state}")
+                self.assertEqual(response.status_code, 202)
+                sell = response.json()
+                self.assertNotEqual(sell["operation_id"], buy)
+                self.assertEqual(sell["status"], "PENDING")
+                self.assertEqual(sell["requested"]["planned_to_sell"], quantity)
+                self.assertEqual(agent_get(buy).json()["status"], state)
 
     @AGENTS
     def test_agent_survives_a_committed_response_loss(self):
@@ -563,7 +635,6 @@ class BuyJournal(TransactionTestCase):
             if update["status"] == "UNKNOWN":
                 self.assertEqual(current["order_id"], "42")
                 self.assertEqual(current["observed_execution"], observed)
-                self.assertEqual(agent_post(key="replacement").json()["error"], "unresolved_request")
         self.assertEqual(replay.status_code, 200)
         self.assertEqual(current["outcome"]["fees"], [fee])
         self.assertEqual(current["outcome"]["execution_kind"], "PARTIAL")

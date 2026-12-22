@@ -1,6 +1,6 @@
 ---
 doc_id: agent-trading-api
-doc_version: 1.0.0
+doc_version: 1.0.1
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -11,7 +11,8 @@ source_repo: django_render
 
 Use HTTPS to publish an external BUY or discretionary SELL and read its
 latest V2 journal revision. Django records the intention and serves its
-evidence. The Worker owns admission, Binance execution, and accounting.
+evidence. The Worker owns admission, resource commitments, execution ordering,
+Binance execution, and accounting.
 The API shares the existing journal and supports one pinned account and
 stream per deployment.
 
@@ -56,6 +57,12 @@ requests on the configured target. Use distinct secrets from read-only bot
 diagnostics. Global and Internal BUY controls, corrections, and Django admin
 require their existing operator authorization. Browser staff access continues
 to use the session, CSRF, Passkeys where enabled, and explicit confirmation.
+
+An explicit `Authorization` header on either Trader API route selects Bearer
+authentication, even when a staff session cookie is present. An empty,
+malformed, or invalid header returns `401` with `WWW-Authenticate: Bearer`
+before method or payload validation. Send human form requests without that
+header and include the CSRF token from the session flow.
 
 ## Submit an intention
 
@@ -114,10 +121,10 @@ revision, retaining the original publication, timestamps, and context.
 Reusing the key with a changed side, symbol, amount, reason, or evidence
 returns `409 IDEMPOTENCY_CONFLICT`.
 
-A new key while that Trader has an unresolved request returns
-`409 unresolved_request` and the existing `operation_id`. Poll that operation.
-Use a new key only for a new authorized intention. A `404`, timeout, or
-`UNKNOWN` never establishes that an order did not execute. An expired
+Use a distinct key for each new authorized intention. A Trader can publish
+multiple intentions concurrently, including a SELL while a BUY is `PENDING`
+or `UNKNOWN`. Each intention has its own operation ID and status. A `404`,
+timeout, or `UNKNOWN` never establishes that an order did not execute. An expired
 publication is still the same operation and must reach a Worker terminal
 revision.
 
@@ -133,7 +140,7 @@ The submit response supplies the status route in `Location`. Send
 | `401` | `unauthorized`, with `WWW-Authenticate: Bearer` |
 | `404` | `not_found` for a valid operation UUID absent from the credential's scope |
 | `405` | Method unsupported |
-| `409` | `IDEMPOTENCY_CONFLICT` or `unresolved_request` |
+| `409` | `IDEMPOTENCY_CONFLICT` |
 | `413` | `request_too_large` |
 | `415` | `unsupported_media_type` |
 | `503` | `journal_unavailable`. Publication may have committed. |

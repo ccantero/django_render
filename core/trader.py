@@ -23,10 +23,6 @@ class Conflict(Exception):
     pass
 
 
-class UnresolvedRequest(Exception):
-    pass
-
-
 # Server-side deadlines cannot interrupt a silent TCP peer or DNS stall.
 # Never queue work behind a stalled connection. One isolated connection per
 # invocation, bounded even if the driver is stuck. A lost commit is ambiguous.
@@ -187,23 +183,19 @@ def _wire_payload(account, trader_id, operation, key, requested):
 
 def current(owner):
     """The last published intent survives logout, including terminal results."""
-    return _current(TRADER, f"{owner}:")
-
-
-def _current(trader_id, key_prefix, *, agent=False):
     stream, account = target()
     with _journal().cursor() as cur:
         cur.execute("""
             SELECT operation_id FROM v2.messages
             WHERE stream_id=%s AND account_ref=%s AND trader_id=%s
-              AND (type='BuyRequest' OR (%s AND type='SellRequest')) AND revision=1
+              AND type='BuyRequest' AND revision=1
               AND submission_key=%s || operation_id::text
             ORDER BY seq DESC LIMIT 1
-        """, [stream, account, trader_id, agent, key_prefix])
+        """, [stream, account, TRADER, f"{owner}:"])
         row = cur.fetchone()
     if not row:
         return None
-    result = _lookup(trader_id, key_prefix + str(row[0]), row[0], agent=agent)
+    result = lookup(owner, row[0])
     if not result:
         raise DatabaseError("Missing Trader revision")
     return result
@@ -373,12 +365,8 @@ def _publish(owner, operation, intention, *, agent=False):
         if existing := replay():
             return existing
 
-        # Serialise against different IDs as well as retries of the same ID.
-        if agent:
-            previous = _current(trader_id, AGENT_KEY_PREFIX, agent=True)
-            if previous and previous["status"] not in ("SUCCESS", "FAIL"):
-                raise UnresolvedRequest(previous["operation_id"])
-        elif operation != next_operation(owner, current(owner)):
+        # A human PWA confirmation must use the next ID in that operator's flow.
+        if not agent and operation != next_operation(owner, current(owner)):
             raise Conflict
 
         _check_deadline()

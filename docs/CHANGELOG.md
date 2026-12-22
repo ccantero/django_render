@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.80
+doc_version: 1.1.81
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -14,8 +14,10 @@ source_repo: django_render
 External Traders authenticate with a dedicated Bearer credential and publish
 BUY or discretionary TRADING SELL requests to the existing V2 journal. A
 stable key recovers the original publication and latest Worker revision.
-Each Trader can have one unresolved request per target. API status includes
-execution and settlement evidence from the journal. See the [Trader API
+Traders can publish distinct authorized intentions concurrently, including a
+SELL while a BUY remains unresolved. An explicit `Authorization` header selects
+Bearer authentication on both Trader API routes. API status includes execution
+and settlement evidence from the journal. See the [Trader API
 configuration and acceptance runbook](AGENT_TRADING_API.md).
 
 The API uses the existing V2 wire contract and producer grants. The Worker
