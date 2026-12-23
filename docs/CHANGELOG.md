@@ -1,13 +1,34 @@
 ---
 doc_id: changelog
-doc_version: 1.1.79
+doc_version: 1.1.82
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-19
+last_verified_at: 2026-12-28
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-28 - 3.5.0 External Trader HTTP API
+
+External Traders authenticate with a dedicated Bearer credential and publish
+BUY or discretionary TRADING SELL requests to the existing V2 journal. A
+stable key recovers the original publication and latest Worker revision.
+Traders can publish distinct authorized intentions concurrently, including a
+SELL while a BUY remains unresolved. An explicit `Authorization` header selects
+Bearer authentication on both Trader API routes. API status includes execution
+and settlement evidence from the journal. See the [Trader API
+configuration and acceptance runbook](AGENT_TRADING_API.md).
+
+Each stream allows eight new API publications per rolling minute and sixteen
+outstanding API operations across Traders and Django processes. The API
+returns retryable `429` backpressure before allocating a sequence. Replays,
+status reads, and staff publication continue through their existing paths.
+
+The API uses the existing V2 wire contract and reads the journal's publication
+timestamps through the runtime-receipt column permission. The Worker
+continues to own admission and accounting. Staff continue to use the session
+flow. Disposable PostgreSQL validation and deployment details are in the PR.
 
 ## 2026-12-19 - 3.4.1 V2 receipt error logging
 

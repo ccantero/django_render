@@ -7,11 +7,13 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core import trader, trader_evidence
+from core import trader, trader_agent, trader_evidence
 from core.models import AppSetting, BotControl
 from core.views import _client_wants_html
 from dashboard.views import staff_or_superuser_required
@@ -61,9 +63,54 @@ def buy(request):
 
 
 @never_cache
+@csrf_exempt
+def submit(request):
+    # JSON and explicit API attempts cannot fall back to Django session credentials.
+    if ("Authorization" in request.headers or request.content_type == "application/json"
+            or "Idempotency-Key" in request.headers):
+        return _agent_request(request, _submit_agent)
+    return _submit_form(request)
+
+
+def _agent_request(request, view, *args):
+    trader_id = trader_agent.bearer_trader(request)
+    if trader_id is None:
+        return JsonResponse({"error": "unauthorized"}, status=401, headers={"WWW-Authenticate": "Bearer"})
+    return view(request, trader_id, *args)
+
+
+@require_POST
+def _submit_agent(request, trader_id):
+    if request.content_type != "application/json":
+        return JsonResponse({"error": "unsupported_media_type"}, status=415)
+    key = request.headers.get("Idempotency-Key", "")
+    if not trader_agent.IDEMPOTENCY_KEY.fullmatch(key):
+        return JsonResponse({"error": "invalid_idempotency_key"}, status=400)
+    raw = request.read(trader_agent.MAX_BODY + 1)
+    if len(raw) > trader_agent.MAX_BODY:
+        return JsonResponse({"error": "request_too_large"}, status=413)
+    try:
+        intention = trader_agent.intention(raw)
+    except (ValueError, RecursionError, OverflowError):
+        return JsonResponse({"error": "invalid_request"}, status=400)
+    try:
+        result = trader.bounded(trader.publish_agent, trader_id, key, intention)
+    except trader.Conflict:
+        return JsonResponse({"error": "IDEMPOTENCY_CONFLICT"}, status=409)
+    except trader.PublicationBackpressure as exc:
+        return JsonResponse({"error": "publication_backpressure", "reason": exc.reason},
+                            status=429, headers={"Retry-After": str(exc.retry_after)})
+    except DatabaseError:
+        return JsonResponse({"error": "journal_unavailable"}, status=503)
+    code = 200 if result["status"] in ("SUCCESS", "FAIL") else 202
+    location = reverse("trader_status", kwargs={"operation": result["operation_id"]})
+    return JsonResponse(result, status=code, headers={"Location": location})
+
+
+@csrf_protect
 @staff_or_superuser_required
 @require_POST
-def submit(request):
+def _submit_form(request):
     data = request.POST
     operation = data.get("request_id")
     try:
@@ -96,11 +143,30 @@ def submit(request):
 
 
 @never_cache
+@csrf_exempt
+def status(request, operation):
+    if "Authorization" in request.headers or (
+        request.headers.get("Accept") == "application/json" and not request.user.is_authenticated
+    ):
+        return _agent_request(request, _status_agent, operation)
+    return _status_session(request, operation)
+
+
+@require_GET
+def _status_agent(request, trader_id, operation):
+    return _request_status(trader.lookup_agent, trader_id, operation)
+
+
+@csrf_protect
 @staff_or_superuser_required
 @require_GET
-def status(request, operation):
+def _status_session(request, operation):
+    return _request_status(trader.lookup, request.user.pk, operation)
+
+
+def _request_status(lookup, owner, operation):
     try:
-        result = trader.bounded(trader.lookup, request.user.pk, operation)
+        result = trader.bounded(lookup, owner, operation)
     except DatabaseError:
         return JsonResponse({"error": "journal_unavailable"}, status=503)
     if not result:

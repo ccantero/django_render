@@ -1,10 +1,11 @@
-"""Trusted BUY producer for BinanceBot 0c8b59f. No admission or execution here."""
+"""Publish external Trader requests and read their V2 journal evidence."""
 
 import base64
 import hashlib
 import json
 import socket
 from concurrent.futures import Future
+from math import ceil
 from threading import BoundedSemaphore, Lock, Thread, local
 from time import monotonic
 from datetime import UTC, timedelta
@@ -16,10 +17,22 @@ from django.db import DatabaseError, connections, transaction
 TRADER = "pwa-test-trader"
 VERSION = "1"
 TTL = 60
+AGENT_KEY_PREFIX = "agent:"
+_PUBLICATIONS_PER_MINUTE = 8
+_OUTSTANDING_PUBLICATIONS = 16
+_PUBLICATION_WINDOW = timedelta(minutes=1)
+_MAX_PUBLICATION_TAIL = 256
 
 
 class Conflict(Exception):
     pass
+
+
+class PublicationBackpressure(Exception):
+    def __init__(self, reason, retry_after):
+        super().__init__(reason)
+        self.reason = reason
+        self.retry_after = retry_after
 
 
 # Server-side deadlines cannot interrupt a silent TCP peer or DNS stall.
@@ -127,28 +140,51 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
-def _payload(account, owner, operation, symbol, budget, now, watermark):
-    """Wire 0.0.1 Request._payload and canonical_body, then revision fields."""
-    def stamp(value):
-        return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+def _stamp(value):
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
-    clock = stamp(now)
+
+def _payload(account, owner, operation, symbol, budget, now, watermark):
+    clock = _stamp(now)
     context = {
         "clock": clock, "economic_watermark": watermark,
         "versions": {"config": VERSION, "model": None, "prompt": None},
         "observations": [], "finding_ids": [], "missing_inputs": ["market", "positions"],
         "positions": [], "policy_version": "manual-v1",
     }
+    requested = {
+        "operation": "BUY", "symbol": symbol, "quote_budget": budget,
+        "created_at": clock, "expires_at": _stamp(now + timedelta(seconds=TTL)),
+        "decision_watermark": watermark, "max_state_lag": 0,
+        "max_observation_age_seconds": TTL, "context": context,
+        "reason": "Confirmed manual PWA BUY",
+    }
+    return _wire_payload(account, TRADER, operation, _key(owner, operation), requested)
+
+
+def _agent_payload(account, trader_id, operation, key, intention, now, watermark):
+    clock = _stamp(now)
+    context = intention["context"]
+    if context is None:
+        # V2 requires a clock. This is the journal's receipt time, with no claimed observation.
+        context = {
+            "clock": clock, "economic_watermark": watermark, "receipt_only": True,
+            "versions": {"config": None, "model": None, "prompt": None},
+            "observations": [], "finding_ids": [], "positions": [],
+            "missing_inputs": ["decision_context"], "policy_version": "agent-http-v1",
+        }
+    requested = dict(
+        intention, context=context, created_at=clock, expires_at=_stamp(now + timedelta(seconds=TTL)),
+        decision_watermark=context["economic_watermark"], max_state_lag=0, max_observation_age_seconds=TTL,
+    )
+    return _wire_payload(account, trader_id, operation, key, requested)
+
+
+def _wire_payload(account, trader_id, operation, key, requested):
+    """V2 Request.canonical_body followed by the revision fields."""
     body = {
-        "account_ref": account, "trader_id": TRADER, "trader_version": VERSION,
-        "submission_key": _key(owner, operation),
-        "requested": {
-            "operation": "BUY", "symbol": symbol, "quote_budget": budget,
-            "created_at": clock, "expires_at": stamp(now + timedelta(seconds=TTL)),
-            "decision_watermark": watermark, "max_state_lag": 0,
-            "max_observation_age_seconds": TTL, "context": context,
-            "reason": "Confirmed manual PWA BUY",
-        },
+        "account_ref": account, "trader_id": trader_id, "trader_version": VERSION,
+        "submission_key": key, "requested": requested,
     }
     digest = hashlib.sha256(_json(body).encode()).hexdigest()
     client_id = "V2" + base64.b32encode(UUID(operation).bytes).decode().rstrip("=")
@@ -173,7 +209,7 @@ def current(owner):
         return None
     result = lookup(owner, row[0])
     if not result:
-        raise DatabaseError("Missing BUY revision")
+        raise DatabaseError("Missing Trader revision")
     return result
 
 
@@ -204,20 +240,30 @@ def _execution(data):
 
 
 def lookup(owner, operation):
+    return _lookup(TRADER, _key(owner, operation), operation)
+
+
+def lookup_agent(trader_id, operation):
+    return _lookup(trader_id, AGENT_KEY_PREFIX + str(operation), operation, agent=True)
+
+
+def _lookup(trader_id, key, operation, *, agent=False):
     stream, account = target()
     with _journal().cursor() as cur:
         cur.execute("""
-            SELECT message_id, revision, client_order_id, payload::text, seq
-            FROM v2.messages
-            WHERE stream_id=%s AND account_ref=%s AND type='BuyRequest'
-              AND operation_id=%s AND revision IS NOT NULL
-              AND trader_id=%s AND submission_key=%s
-            ORDER BY revision DESC LIMIT 1
-        """, [stream, account, operation, TRADER, _key(owner, operation)])
+            SELECT m.message_id, m.revision, m.client_order_id, m.payload::text, m.seq,
+                   m.type, original.message_id, original.seq
+            FROM v2.messages m JOIN v2.messages original ON original.stream_id=m.stream_id
+                AND original.operation_id=m.operation_id AND original.revision=1
+            WHERE m.stream_id=%s AND m.account_ref=%s AND m.operation_id=%s
+              AND m.revision IS NOT NULL AND m.trader_id=%s AND m.submission_key=%s
+              AND (m.type='BuyRequest' OR (%s AND m.type='SellRequest'))
+            ORDER BY m.revision DESC LIMIT 1
+        """, [stream, account, operation, trader_id, key, agent])
         row = cur.fetchone()
         if not row:
             return None
-        message, revision, client_id, raw, seq = row
+        message, revision, client_id, raw, seq, kind, initial_message, initial_seq = row
         payload = json.loads(raw)
         requested = payload["requested"]
         outcome = _execution(payload["outcome"])
@@ -227,7 +273,7 @@ def lookup(owner, operation):
         result = {
             "published": True, "request_id": str(operation), "operation_id": str(operation),
             "message_id": str(message), "revision": revision, "client_order_id": client_id,
-            "symbol": requested["symbol"], "quote_budget": requested["quote_budget"],
+            "symbol": requested["symbol"],
             "expires_at": requested["expires_at"], "status": payload["status"],
             "error_code": payload["error_code"], "reason": details.get("reason"),
             "wait_reason": admission.get("wait_reason"),
@@ -236,25 +282,121 @@ def lookup(owner, operation):
             "seq": seq, "observed_execution": observed,
             "outcome": outcome, "accounting_summary": payload["accounting_summary"],
         }
+        if agent:
+            result.update(
+                trader_id=trader_id, trader_version=payload["trader_version"],
+                stream_id=stream, account_ref=account, type=kind, requested=requested,
+                publication=dict(message_id=str(initial_message), seq=initial_seq,
+                                 recorded_at=requested["created_at"]),
+                movements=[],
+            )
+        else:
+            result["quote_budget"] = requested["quote_budget"]
         if payload["status"] == "SUCCESS":
             cur.execute("""
                 SELECT payload->>'reason', payload->>'asset', payload->>'quantity_delta',
-                       payload->>'lot_id'
+                       payload->>'lot_id', message_id, seq, split_index,
+                       payload->>'cost_delta_usdt', payload->>'cost_status'
                 FROM v2.messages WHERE stream_id=%s AND parent_message_id=%s
                   AND type='LotMovement' ORDER BY split_index
             """, [stream, message])
-            result["movements"] = [
-                dict(reason=reason, asset=asset, delta=delta, lot_id=lot)
-                for reason, asset, delta, lot in cur.fetchall()
-            ]
+            rows = cur.fetchall()
+            if agent and len(rows) != result["accounting_summary"]["child_count"]:
+                raise DatabaseError("Incomplete settlement group")
+            movements = []
+            for reason, asset, delta, lot, mid, child_seq, split, cost, cost_status in rows:
+                movement = dict(reason=reason, asset=asset, delta=delta, lot_id=lot)
+                if agent:
+                    movement.update(message_id=str(mid), seq=child_seq, split_index=split,
+                                    cost_delta_usdt=cost, cost_status=cost_status)
+                movements.append(movement)
+            result["movements"] = movements
         return result
 
 
 def publish(owner, operation, symbol, budget):
-    """MessageStore.enqueue's revision-one transaction on Django's psycopg2 connection."""
+    return _publish(owner, operation, {"symbol": symbol, "quote_budget": budget})
+
+
+def publish_agent(trader_id, idempotency_key, intention):
+    stream, account = target()
+    operation = str(uuid5(UUID(stream), _json([account, trader_id, idempotency_key])))
+    return _publish(trader_id, operation, intention, agent=True)
+
+
+def _publication_snapshot(cur, stream, account):
+    # The stream tip and budget evidence must come from the same committed snapshot.
+    # History can grow, so read it before locking the stream counter.
+    cur.execute("""
+        WITH external AS MATERIALIZED (
+            SELECT m.operation_id, m.recorded_at FROM v2.messages m
+            WHERE m.stream_id=%s AND m.account_ref=%s AND m.revision=1
+              AND m.trader_id LIKE %s AND m.submission_key=%s || m.operation_id::text
+        )
+        SELECT s.next_seq,
+            (SELECT count(*) FROM external e WHERE NOT EXISTS (
+                SELECT 1 FROM v2.messages terminal
+                WHERE terminal.stream_id=s.stream_id AND terminal.operation_id=e.operation_id
+                  AND terminal.revision > 1 AND terminal.payload->>'status' IN ('SUCCESS','FAIL')
+            )),
+            ARRAY(SELECT recorded_at FROM external ORDER BY recorded_at DESC LIMIT %s)
+        FROM v2.streams s WHERE s.stream_id=%s AND s.account_ref=%s
+    """, [stream, account, AGENT_KEY_PREFIX + "%", AGENT_KEY_PREFIX,
+          _PUBLICATIONS_PER_MINUTE, stream, account])
+    snapshot = cur.fetchone()
+    if snapshot is None:
+        raise DatabaseError("Missing publication stream")
+    return snapshot
+
+
+def _check_publication_budget(cur, stream, account, snapshot, next_seq):
+    snapshot_seq, outstanding, published_at = snapshot
+    if not 0 <= next_seq - snapshot_seq <= _MAX_PUBLICATION_TAIL:
+        raise DatabaseError("Publication snapshot exceeded journal tail bound")
+
+    # The worker preserves the original Trader and submission key on each revision.
+    # Only a terminal revision releases outstanding capacity. The sequence range
+    # is bounded and uses the existing (stream_id, seq) index.
+    cur.execute("""
+        SELECT statement_timestamp(),
+            count(*) FILTER (WHERE m.revision=1)
+                - count(*) FILTER (WHERE m.revision > 1 AND m.payload->>'status' IN ('SUCCESS','FAIL')),
+            array_agg(m.recorded_at) FILTER (WHERE m.revision=1)
+        FROM v2.messages m
+        WHERE m.stream_id=%s AND m.account_ref=%s AND m.seq >= %s AND m.seq < %s
+          AND m.trader_id LIKE %s AND m.submission_key=%s || m.operation_id::text
+    """, [stream, account, snapshot_seq, next_seq, AGENT_KEY_PREFIX + "%", AGENT_KEY_PREFIX])
+    now, outstanding_change, new_publications = cur.fetchone()
+    outstanding += outstanding_change
+    if outstanding < 0:
+        raise DatabaseError("Inconsistent publication backlog")
+    if outstanding >= _OUTSTANDING_PUBLICATIONS:
+        raise PublicationBackpressure("outstanding_limit", 15)
+
+    recent = sorted(when for when in published_at + (new_publications or []) if when > now - _PUBLICATION_WINDOW)
+    if len(recent) >= _PUBLICATIONS_PER_MINUTE:
+        available_at = recent[-_PUBLICATIONS_PER_MINUTE] + _PUBLICATION_WINDOW
+        raise PublicationBackpressure("rate_limit", ceil((available_at - now).total_seconds()))
+    return now
+
+
+def _publish(owner, operation, intention, *, agent=False):
+    """MessageStore.enqueue's revision-one transaction on Django's psycopg connection."""
+    trader_id, key = (owner, AGENT_KEY_PREFIX + operation) if agent else (TRADER, _key(owner, operation))
+
     def replay():
-        existing = lookup(owner, operation)
-        if existing and (existing["symbol"], existing["quote_budget"]) != (symbol, budget):
+        existing = _lookup(trader_id, key, operation, agent=agent)
+        if existing is None:
+            return None
+        if agent:
+            saved = dict(existing["requested"])
+            for name in ("created_at", "expires_at", "decision_watermark", "max_state_lag", "max_observation_age_seconds"):
+                del saved[name]
+            if saved["context"].get("receipt_only") is True:
+                saved["context"] = None
+        else:
+            saved = {name: existing[name] for name in intention}
+        if _json(saved) != _json(intention):
             raise Conflict
         return existing
 
@@ -279,6 +421,7 @@ def publish(owner, operation, symbol, budget):
                 OR (type='Reconciliation' AND payload->>'kind'='CORRECTION'))
         """, [stream])
         now, watermark = cur.fetchone()
+        snapshot = _publication_snapshot(cur, stream, account) if agent else None
         cur.execute("""
             SELECT next_seq, accounting_rules_version FROM v2.streams
             WHERE stream_id=%s AND account_ref=%s FOR UPDATE
@@ -291,24 +434,29 @@ def publish(owner, operation, symbol, budget):
         if existing := replay():
             return existing
 
-        # Serialise against different IDs as well as retries of the same ID.
-        if operation != next_operation(owner, current(owner)):
+        if agent:
+            now = _check_publication_budget(cur, stream, account, snapshot, seq)
+        elif operation != next_operation(owner, current(owner)):
             raise Conflict
 
         _check_deadline()
-        payload, digest = _payload(account, owner, operation, symbol, budget, now, watermark)
+        if agent:
+            payload, digest = _agent_payload(account, trader_id, operation, key, intention, now, watermark)
+        else:
+            payload, digest = _payload(account, owner, operation, intention["symbol"], intention["quote_budget"], now, watermark)
+        kind = "BuyRequest" if payload["requested"]["operation"] == "BUY" else "SellRequest"
         cur.execute("""
             INSERT INTO v2.messages
               (stream_id, account_ref, message_id, seq, type, contract_version,
                accounting_rules_version, recorded_at, operation_id, revision, payload,
                body_hash, trader_id, submission_key, client_order_id)
-            VALUES (%s,%s,%s,%s,'BuyRequest','0.0.1',%s,%s,%s,1,%s::jsonb,%s,%s,%s,%s)
-        """, [stream, account, str(uuid4()), seq, rules, now, operation, _json(payload),
-              digest, TRADER, payload["submission_key"], payload["client_order_id"]])
+            VALUES (%s,%s,%s,%s,%s,'0.0.1',%s,%s,%s,1,%s::jsonb,%s,%s,%s,%s)
+        """, [stream, account, str(uuid4()), seq, kind, rules, now, operation, _json(payload),
+              digest, trader_id, key, payload["client_order_id"]])
         cur.execute("UPDATE v2.streams SET next_seq=next_seq+1 WHERE stream_id=%s", [stream])
         if cur.rowcount != 1:
             raise DatabaseError("Stream update failed")
-        result = lookup(owner, operation)
+        result = _lookup(trader_id, key, operation, agent=agent)
         if result is None:
             raise DatabaseError("Missing publication")
         _check_deadline()
