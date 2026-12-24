@@ -1,0 +1,44 @@
+      <h2 id="operation-title">{{ result.symbol }} · {% if result.operation == 'SELL' %}Venta{% else %}Compra{% endif %}</h2>
+      <p>{% if result.operation == 'SELL' %}{{ result.planned_to_sell }} {{ result.symbol|slice:":-4" }} · TRADING{% else %}{{ result.quote_budget }} USDT{% endif %}</p>
+      <p>Publicada · Revisión {{ result.revision }} · <strong>{{ result.status }}</strong></p>
+      {% if result.status == 'SUCCESS' %}
+        <div class="alert alert-success">{% if result.operation == 'SELL' %}Venta ejecutada{% else %}Compra ejecutada{% endif %} · {{ result.outcome.execution_kind }}</div>
+        <p>Base ejecutada {{ result.outcome.executed_base_quantity }}<br>
+          Importe ejecutado {{ result.outcome.executed_quote_quantity }} USDT</p>
+        <h3 class="h6">Comisiones</h3>
+        {% for fee in result.outcome.fees %}<div>{{ fee.quantity }} {{ fee.asset }}</div>{% empty %}Sin comisiones registradas{% endfor %}
+        <h3 class="h6 mt-3">Movimientos del diario ({{ result.movements|length }}/{{ result.accounting_summary.child_count }})</h3>
+        {% for m in result.movements %}<p>{{ m.reason }} · {{ m.delta }} {{ m.asset }}<br>{{ m.lot_id|default:"" }}</p>{% endfor %}
+      {% elif result.status == 'FAIL' %}
+        <div class="alert alert-danger">Sin ejecución.</div>
+      {% elif result.status == 'UNKNOWN' %}
+        <div class="alert alert-warning">Resultado incierto. Puede haber ejecución. No repitas la operación.</div>
+      {% else %}
+        <div class="alert alert-info">En proceso. La publicación todavía no confirma ejecución.</div>
+      {% endif %}
+      {% if result.status == 'UNKNOWN' and result.observed_execution %}
+        <p>Datos parciales · Base {{ result.observed_execution.executed_base_quantity|default:"sin datos" }}
+          · USDT {{ result.observed_execution.executed_quote_quantity|default:"sin datos" }}</p>
+      {% endif %}
+      {% if result.outcome.fills %}
+        <details class="my-2"><summary>Ejecuciones de Binance</summary>
+          {% for fill in result.outcome.fills %}
+            <p>#{{ fill.trade_id }} · Base {{ fill.base_quantity }} · {{ fill.quote_quantity }} USDT<br>
+              Comisión {{ fill.commission_quantity }} {{ fill.commission_asset }}</p>
+          {% endfor %}
+        </details>
+      {% endif %}
+      {% if result.applied_control_version %}<p>Control evaluado · {{ result.applied_control_version }}</p>{% endif %}
+      {% if result.error_code %}<p>Motivo · {{ result.error_code }} {{ result.reason|default:"" }}</p>{% endif %}
+      {% if result.wait_reason %}<p>Espera · {{ result.wait_reason }}</p>{% endif %}
+      {% if result.order_id %}<p>Orden Binance · {{ result.order_id }}</p>{% endif %}
+      <p class="small">Cliente Binance · {{ result.client_order_id }}</p>
+      <p><a href="{% url 'trader_status' request_id %}">Ver evidencia JSON</a></p>
+      {% if result.status == 'SUCCESS' or result.status == 'FAIL' %}
+        <form method="post" action="{% url 'trader_submit' %}">{% csrf_token %}
+          <input type="hidden" name="request_id" value="{{ request_id }}">
+          <button class="btn btn-outline-secondary" name="new" value="yes">Preparar otra solicitud</button>
+        </form>
+      {% else %}
+        <a class="btn btn-primary btn-block btn-lg" href="{% url 'trader_buy' %}#operation">Actualizar estado</a>
+      {% endif %}

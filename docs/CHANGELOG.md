@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.82
+doc_version: 1.1.83
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -8,6 +8,18 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 3.6.0 - V2 Trader portfolio and mobile trading
+
+- Scoped Trader Bearer GET reads the compact publication through the restricted
+  function introduced by BinanceBot migration 0005. Independent evidence
+  freshness and absent financial metrics are explicit.
+- The PWA combines positions, journal capital, capacity, BUY controls and
+  confirmed trade requests. Manual discretionary SELL uses TRADING scope and
+  the existing durable operator chain. The former full-state balance query
+  is removed.
+- [API, coordinated rollout, and validation](V2_TRADER_PORTFOLIO.md).
+
 
 ## 2026-12-28 - 3.5.0 External Trader HTTP API
 

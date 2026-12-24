@@ -1,0 +1,268 @@
+---
+doc_id: v2-trader-portfolio
+doc_version: 1.0.0
+schema_version: unknown
+runtime_min_version: 3.6.0
+last_verified_at: 2026-12-24
+source_repo: django_render
+---
+
+# V2 Trader portfolio
+
+## Read the bound portfolio
+
+Send the existing scoped Trader Bearer credential to
+`GET /api/traders/portfolio/`. The credential configuration binds the
+request to Django's configured `V2_STREAM_ID` and `V2_ACCOUNT_REF`. A
+browser session is unnecessary. The server chooses the target. Credentials
+for Django sessions, passkeys, or bot diagnostics do not authorize this route.
+There is no second Trader secret. Responses are private and never cached.
+
+```bash
+printf 'Authorization: Bearer %s\n' "${TRADER_TOKEN}" |
+  curl --silent --show-error --max-time 15 --header @- \
+    "${DASHBOARD_ORIGIN}/api/traders/portfolio/"
+```
+
+Set `TRADER_TOKEN` through the client's secret mechanism. Follow the existing
+[Trader API](AGENT_TRADING_API.md) to submit a confirmed intention with an
+idempotency key and to read its own execution and settlement evidence.
+
+| HTTP status | Body status | Meaning |
+| --- | --- | --- |
+| 200 | `AVAILABLE` | Accounting and requests are verified, publication and market observation are current, and capacity evidence is present |
+| 200 | `DEGRADED` | Accounting is usable. Read the separate publication, market, request, and capacity fields before acting |
+| 503 | `UNAVAILABLE` | Examples include `portfolio_disabled`, `portfolio_reader_unconfigured`, `portfolio_reader_unavailable`, `no_snapshot`, `publication_unverified`, `accounting_observation_expired`, and `portfolio_database_unavailable`. The last includes connection limits and a busy reader |
+| 401 | `error: unauthorized` | Missing or invalid credential, or a credential configuration that does not match the server's pins |
+| 405 | | Authenticated HTTP method other than GET |
+
+An abbreviated response from a synthetic portfolio where a non-economic
+journal append advanced the request cut:
+
+```json
+{
+  "schema_version": "2.1.0",
+  "status": "DEGRADED",
+  "reason": "partial_or_stale_evidence",
+  "stream_id": "9e4a2d24-db28-4a8a-a364-25f0175fb11c",
+  "account_ref": "binance:spot:1000",
+  "journal_tip": 82,
+  "projection_cursor": 81,
+  "projection_economic_seq": 79,
+  "publication": {
+    "version": 1,
+    "published_at": "2026-12-24T12:00:00Z",
+    "freshness": "FRESH",
+    "max_age_seconds": 120
+  },
+  "accounting": {
+    "status": "VERIFIED",
+    "observed_at": "2026-12-24T12:00:00Z",
+    "journal_tip": 81,
+    "economic_watermark": 5,
+    "request_metadata": "STALE"
+  },
+  "operational": {"status": "PARTIAL", "reason": null},
+  "balances": {"USDT": "120.00", "ETH": "0.125"},
+  "capital": {
+    "journal_usdt": "120.00",
+    "unresolved_usdt_commitments": null,
+    "journal_usdt_net_commitments": null,
+    "exchange_free_usdt": null
+  },
+  "requests": null,
+  "financials": {
+    "total_equity_usdt": null,
+    "realized_pnl_usdt": null,
+    "unrealized_pnl_usdt": null,
+    "reason": "not_in_compact_evidence"
+  },
+  "buy_candidate_evidence": {
+    "status": "UNAVAILABLE",
+    "reason": "candidate_symbols_not_in_compact_evidence",
+    "admission_authority": "worker"
+  }
+}
+```
+
+For a disabled reader the response includes
+`{"status":"UNAVAILABLE","reason":"portfolio_disabled","publication":null}`
+along with the bound identity and explicit unavailable accounting, valuation,
+financial and candidate evidence. An absent or invalid publication withholds
+verified holdings and balances entirely.
+
+### Evidence interpretation
+
+- `projection_economic_seq` identifies the latest immutable accounting anchor,
+  and `accounting.economic_watermark` is the Worker decision count. Use
+  `accounting.request_metadata` and `requests` to judge queue and commitment
+  freshness independently. Request detail exposes type, status and symbol.
+  The originating Trader still uses its own status endpoint for identities
+  and settlement. Portfolio amounts are exact decimal strings. JSON null
+  means unavailable. A string such as `"0"` records a known zero.
+- `holdings.detail` reports net journal quantities and TRADING/HOLD scopes,
+  with remaining quantity, cost and market value where present. Lot detail
+  includes the known cost subtotal even when the total basis is unknown.
+  `market_value_minus_cost_usdt` is a position-level display difference
+  available only with a value and complete remaining cost for the same scope.
+  It uses the canonical reader's two inputs and excludes fees not represented
+  in that cost. Omission counts describe details withheld by publication
+  and display bounds. See `operational.status` before using any marks in
+  `operational.snapshot`. A stale snapshot can retain historical evidence
+  and amounts for current holdings depend on a current mark.
+- `buy_eligibility` carries capacity bounds, material or unknown exposure,
+  same-asset blocking, reviewed universe size and busy BUY symbols where the
+  Worker published them. `free_position_slots.lower` is conservative.
+  Request-dependent busy symbols can be null even with verified exposure.
+  A fresh rejection summary describes an evaluation at its own cut.
+  Journal capital and its net commitments do not measure verified exchange
+  free balance. A symbol outside the blocking sets is only a candidate for
+  further checks. The Worker decides admission based on current controls,
+  capital, inventory, filters, and market evidence.
+- Compact evidence v1 does not provide an eligible candidate list or aggregate
+  equity or PnL. The smallest follow-up for candidate discovery is a bounded,
+  versioned list of evaluated symbols with per-symbol eligibility or rejection,
+  tied to the existing buy evaluation ID, deadlines and policy revision.
+  For financials, publish precomputed equity with mark and coverage metadata,
+  and canonical settlement realized PnL with its declared accounting window
+  and basis/fee completeness. Publish aggregate unrealized PnL from that same
+  marked accounting cut with cost coverage and explicit unknowns. Django
+  should consume those fields without replaying the projection.
+
+## Owner rollout and read-only acceptance
+
+1. Approve the exact BinanceBot merge SHA
+   `008e399a3512a98454c5250fd9141f2098539715` and the exact Django release
+   commit that lands this PR on `main`. Use the PR's recorded head for review,
+   then record and approve the actual merge or fast-forward SHA for Render.
+   The guarded deployer requires the approved BinanceBot SHA to be the current
+   tip of `main`; if it moved, get a new approval. Verify Render's connected
+   GitHub account can read the private `ccantero/binancebot` submodule. Render
+   initializes private submodules using its existing Git provider access.
+   Confirm private reachability and TLS from Render to the existing journal
+   database. See [Render submodules](https://render.com/docs/github#git-submodules).
+2. Before enabling publication, use the bot's [PostgreSQL capacity
+   checks][postgres] and [disk budget][budget]. Check the data, WAL and archive
+   filesystems, autovacuum including TOAST, old transactions and replication
+   horizons, WAL/slot and archive backlog and retention. Preserve the existing
+   database budget and at least **2 GiB of additional reserve per publishing
+   stream** when data and WAL share a filesystem, at the default 60-second
+   loop and 24-hour retention envelope. For separate mounts reserve at least
+   1 GiB on each data and WAL filesystem. Budget archives separately. Recalculate
+   using the bot's runbook for longer retention or faster cadence. Guarded
+   stopped accounting verification has its own projection memory and time
+   requirements, and pending migration 0004 has its own rewrite/WAL budget.
+3. For an upgrade from before PR #63, keep the existing authenticated BUY
+   PAUSE effective throughout the authorized window. After the capacity gate
+   passes, set `V2_REMOTE_PORTFOLIO_ENABLED=true` in the approved Worker
+   EnvironmentFile and run the [guarded deployer][deploy] once. With approved
+   inputs run `bash scripts/run_all_steps.sh 008e399a3512a98454c5250fd9141f2098539715`
+   or use the trusted reviewed launcher path for an older checkout as described
+   there. It applies migration `0005_portfolio_snapshot` before starting the
+   new Worker, checks inventory/readiness and confirms the exact SHA. If this
+   SHA and migration are already live with publication disabled, use one
+   controlled restart after the capacity gate and flag change. The Worker
+   uses the existing application grants. A manually provisioned Worker requires
+   SELECT, INSERT and UPDATE on `v2.portfolio_snapshots` only in addition to its
+   existing grants. [Worker rollout and rollback][remote]
+4. After migration, grant an independent PostgreSQL LOGIN used only by Django
+   portfolio reads. Give it no Worker, Trader publisher, table-owner or
+   migration memberships. Check inherited and PUBLIC privileges as well as
+   explicit grants. The function permits reads for any matching published
+   stream, so use the credential only in an approved server bound to the
+   intended timeline. For the actual V2 database/reader names:
+
+   ```sql
+   GRANT CONNECT ON DATABASE v2_database TO portfolio_reader;
+   GRANT USAGE ON SCHEMA v2 TO portfolio_reader;
+   GRANT EXECUTE ON FUNCTION v2.read_portfolio_snapshot(uuid, text) TO portfolio_reader;
+   ```
+
+   With that login, verify the restricted function is executable for the
+   approved target and access to `v2.projections.state`, journal payloads and
+   snapshot table reads/writes is denied. Reuse the existing private path and
+   keep the reader DSN in Render secrets. Enable TLS with verified identity
+   where the transport terminates at PostgreSQL.
+5. Deploy the approved Django SHA with the submodule present and a Render build
+   that installs `requirements-portfolio.txt` along with `requirements.txt`
+   before the existing migrate, collectstatic and stamp steps. Set only the
+   following portfolio settings on Render. No new Django migration or venue
+   request is needed. The existing submit/status journal DSN, auth bindings
+   and default database are configured as before.
+
+   | Setting | Value |
+   | --- | --- |
+   | `V2_PORTFOLIO_DATABASE_URL` | Existing V2 journal DB via the private, function-only reader login |
+   | `V2_INITIAL_STATE_SHA256` | Reviewed opening pin from the Worker |
+   | `V2_PORTFOLIO_MAX_POSITIONS` | Worker's reviewed `MAX_POSITIONS` |
+   | `V2_PORTFOLIO_DUST_MIN_NOTIONAL_USDT` | Worker's reviewed `DUST_MIN_NOTIONAL_USDT` |
+   | `V2_PORTFOLIO_MAX_AGE_SECONDS` | Worker's `V2_REQUEST_MAX_AGE_SECONDS` (120 by default) |
+
+   The reader uses a separate PostgreSQL alias, read-only transactions and a
+   single request slot per Django process. It closes the connection after the
+   call. Limits are 3 seconds for opening a connection, 4 seconds per statement,
+   1 second for locks and 8 seconds for the whole call, including silent
+   peers. It selects one bounded function row and releases the transaction
+   before decoding. A slot occupied by a stuck call causes immediate
+   unavailability on that alias. The submit/status alias has its own slots.
+6. After one normal producer turn, run the Bearer GET from an external client
+   with no cookie. Check the approved identity, fresh publication, verified
+   accounting and independently labeled valuation/request evidence. Compare
+   the economic cut with the guarded local CLI if a discrepancy needs checking.
+   On iPhone open **Portafolio y operaciones V2** from the existing PWA,
+   verify journal capital, capacity, TRADING and HOLD labels, requested
+   controls, and the original operation receipt when available. Inspect BUY
+   and eligible SELL confirmation without submitting. Refresh once and check
+   the publication progresses. Keep PAUSE until the owner separately authorizes
+   a change. This acceptance uses no test orders.
+7. To roll back, clear the Render reader DSN, or revoke function EXECUTE for an
+   immediate consumer block. Disable the bot's remote flag with a controlled
+   restart if publication itself needs rollback. Keep migration 0005 and all
+   journal/accounting data in place. If code rollback is required, use the
+   approved forward rollback release and current guarded launcher described
+   in the runtime runbook. Removing the optional feature does not require
+   restoring database history.
+
+[postgres]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/VPS_POSTGRES_RUNBOOK.md
+[budget]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
+[deploy]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#deploy-an-approved-release
+[remote]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+
+## Validation
+
+For local acceptance with private GitHub access and a disposable Docker host:
+
+```bash
+git submodule update --init vendor/binancebot
+python -m pip install -r requirements-dev.txt -r requirements-portfolio.txt
+DJANGO_SKIP_ENV_FILE=1 RUN_V2_PORTFOLIO_POSTGRES=1 \
+  python -m pytest -q -s tests/test_v2_portfolio_postgres.py
+```
+
+The test provisions a fresh loopback-only container. It applies upstream
+migrations, exercises the actual function and scoped Bearer API, checks
+minimal grants, freshness and malformed evidence, and verifies independent
+Trader publication, rate limits and manual recovery. The stock public CI
+runs the standard suite without checking out the private module. Run the
+disposable tests after updating the pinned source.
+
+Work Cloud measurements use PostgreSQL 16 and synthetic data. The API sample
+has TRADING and HOLD exposure, one unresolved request and an 8 MiB projection
+column. Thirty sequential requests include new reader connections, Django
+authentication, verification and serialization. The upstream stress test at
+the pinned merge includes 150 assets, 90,149 open lots and a 92.25 MiB
+serialized projection. Its latency excludes Django and reuses its connection.
+
+| Path | Bytes | Median / p95 | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| Django HTTP, representative portfolio | 5,201 | 14.76 / 22.22 ms | 108.09 MiB (pytest, Django and fixture process) |
+| Canonical function read and formatter, 150 assets | 111,804 (SQL row) | 17.96 / 96.26 ms | 37.59 MiB (reader process) |
+
+No exchange requests are issued by the portfolio read. Local loopback
+measurements do not establish production network latency or Render RSS.
+
+Chromium at the iPhone 13 viewport exercised overview and controls,
+explicit confirmations, submitted and uncertain states, sign-in recovery,
+settlement movements, and disabled portfolio behavior. The screenshots use
+synthetic amounts. [Overview](screenshots/trader-portfolio-mobile.png) ·
+[Execution details](screenshots/trader-execution-mobile.png).

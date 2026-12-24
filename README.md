@@ -1,6 +1,6 @@
 ---
 doc_id: readme
-doc_version: 1.1.60
+doc_version: 1.1.61
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -18,7 +18,7 @@ The dashboard is a **consumer/operator UI**. It must not execute trading logic, 
 ## Current Scope
 
 - Authenticated dashboard overview
-- [Manual V2 BUY](docs/PWA_BUY.md) for staff and superusers. Requires a pinned journal target and explicit real-purchase confirmation. Review access and mobile evidence gaps before enabling.
+- [V2 portfolio and mobile trading](docs/V2_TRADER_PORTFOLIO.md) for staff and superusers, with confirmed manual BUY and discretionary TRADING SELL. External Traders can read the bound portfolio through their existing Bearer credential.
 - [V2 Trader HTTP API](docs/AGENT_TRADING_API.md) for credential-scoped BUY and discretionary TRADING SELL requests, durable retries, and journal evidence.
 - Pause and resume requests from the dashboard. They record only the desired `core_botcontrol` state, require confirmation on every pause request, and keep an HTML browser on the dashboard. A failed browser request is not sent again automatically. They do not confirm that the bot applied the request.
 - Compact operator console homepage with Bot Health, Disk Usage, Inventory Integrity, and Performance Snapshot cards

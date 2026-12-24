@@ -1,4 +1,3 @@
-import re
 from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -13,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core import trader, trader_agent, trader_evidence
+from core import trader, trader_agent, trader_evidence, trader_portfolio
 from core.models import AppSetting, BotControl
 from core.views import _client_wants_html
 from dashboard.views import staff_or_superuser_required
@@ -36,8 +35,15 @@ def _error(request, code, status):
 @staff_or_superuser_required
 @require_GET
 def buy(request):
+    portfolio = trader_portfolio.read()
+    context = {"portfolio": portfolio, "desired": trader_evidence.desired_state()}
     try:
         stream, account = trader.target()
+        setting = AppSetting.objects.filter(key="v2.internal_buy." + stream).first()
+        context.update(
+            internal_state=_internal_state(setting.value) if setting else None,
+            on_token=_on_token(request.user.pk, stream, setting),
+        )
         key = f"buy:{stream}:{account}"
         result = trader.bounded(trader.current, request.user.pk)
         candidate = trader.next_operation(request.user.pk, result)
@@ -48,17 +54,10 @@ def buy(request):
         if request.session.get(key) != operation:
             request.session[key] = operation
     except DatabaseError:
-        return _error(request, "journal_unavailable", 503)
-    check = "symbol" in request.GET
-    symbol = result.get("symbol") if result else _symbol(request.GET.get("symbol", ""))
-    try:
-        balances = trader.bounded(trader_evidence.balances, symbol, result) if check and symbol else None
-    except DatabaseError:
-        balances = None
-    return render(request, "buy.html", {
+        return render(request, "buy.html", context | {"error": "journal_unavailable"}, status=503)
+    return render(request, "buy.html", context | {
         "request_id": operation, "result": result, "stream": stream,
-        "desired": trader_evidence.desired_state(), "symbol": symbol, "check": check,
-        "balances": balances,
+        "symbol": _symbol(request.GET.get("symbol", "")),
     })
 
 
@@ -77,6 +76,18 @@ def _agent_request(request, view, *args):
     if trader_id is None:
         return JsonResponse({"error": "unauthorized"}, status=401, headers={"WWW-Authenticate": "Bearer"})
     return view(request, trader_id, *args)
+
+
+@never_cache
+@csrf_exempt
+def portfolio(request):
+    return _agent_request(request, _portfolio_agent)
+
+
+@require_GET
+def _portfolio_agent(request, trader_id):
+    result = trader_portfolio.trader_response(trader_portfolio.read())
+    return JsonResponse(result, status=503 if result["status"] == "UNAVAILABLE" else 200)
 
 
 @require_POST
@@ -127,18 +138,21 @@ def _submit_form(request):
             return redirect("trader_buy")
 
         symbol = _symbol(data.get("symbol", ""))
-        budget = data.get("quote_budget", "").strip()
+        side = data.get("operation", "BUY")
+        amount = data.get("base_quantity" if side == "SELL" else "quote_budget", "").strip()
         if (data.get("confirm") != "yes" or not symbol
-                or not re.fullmatch(r"[0-9]{1,20}(?:\.[0-9]{1,18})?", budget)
-                or Decimal(budget) <= 0):
-            return _error(request, "invalid_buy", 400)
-        result = trader.bounded(trader.publish, request.user.pk, operation, symbol, budget)
+                or side not in ("BUY", "SELL") or not trader_agent.AMOUNT.fullmatch(amount)
+                or (side == "SELL" and data.get("inventory_scope", "TRADING") != "TRADING")
+                or Decimal(amount) <= 0):
+            return _error(request, "invalid_buy" if side == "BUY" else "invalid_sell", 400)
+        publish = trader.publish_sell if side == "SELL" else trader.publish
+        result = trader.bounded(publish, request.user.pk, operation, symbol, amount)
     except trader.Conflict:
         return _error(request, "IDEMPOTENCY_CONFLICT", 409)
     except DatabaseError:
         return _error(request, "journal_unavailable", 503)
     if _client_wants_html(request):
-        return redirect("trader_buy")
+        return redirect(reverse("trader_buy") + "#operation")
     return JsonResponse(result, status=202 if result["status"] == "PENDING" else 200)
 
 
@@ -219,7 +233,7 @@ def internal_buy(request):
                         return HttpResponse('Control actualizado. Volvé a verificar y confirmar.', status=409)
                 else:
                     AppSetting.objects.update_or_create(key=key, defaults=values)
-            return redirect('internal_buy')
+            return redirect('trader_buy' if request.POST.get('return_to') == 'portfolio' else 'internal_buy')
 
         setting = AppSetting.objects.filter(key=key).first()
         context['on_token'] = _on_token(request.user.pk, stream, setting)

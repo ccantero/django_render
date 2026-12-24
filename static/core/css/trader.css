@@ -1,0 +1,97 @@
+.trader {
+  --surface: #fff;
+  --ink: #17292a;
+  --line: #d9e3df;
+  --muted: #455a56;
+  --action: #0a6352;
+  color: var(--ink);
+  width: calc(100% - 1rem);
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: 1.25rem 0 max(1.5rem, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .trader {
+    --surface: #1b2929;
+    --ink: #eef6f3;
+    --line: #405953;
+    --muted: #c5d5cf;
+    --action: #256e5e;
+  }
+}
+
+.trader-header, .trader-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+}
+
+.trader-header { margin-bottom: 1rem; }
+.trader h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); margin: .2rem 0 0; }
+.trader h2 { font-size: 1.2rem; margin: .1rem 0 .55rem; }
+.trader h3 { font-size: 1.05rem; margin: 0; }
+.trader h3 small { color: var(--muted); }
+.trader a:not(.btn) { color: var(--ink); text-decoration: underline; }
+
+.trader-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .95rem;
+  margin-bottom: .9rem;
+  padding: clamp(.85rem, 3vw, 1.3rem);
+}
+
+.trader-note { color: var(--muted); font-size: .875rem; margin: .55rem 0 0; }
+.trader-tag {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: .15rem .55rem;
+  font-size: .76rem;
+  font-weight: 650;
+}
+
+.trader-stats, .trader-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+  margin: .3rem 0;
+}
+
+.trader-stats > div, .trader-controls > details {
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  padding: .55rem;
+}
+
+.trader dt { color: var(--muted); font-size: .8rem; font-weight: 500; }
+.trader dd { margin: 0; font-variant-numeric: tabular-nums; }
+.trader-stats dd { font-size: 1.27rem; font-weight: 700; }
+.trader-position { border-top: 1px solid var(--line); padding: .8rem 0 .25rem; margin-top: .8rem; }
+.trader-scope { border-inline-start: 2px solid var(--line); margin-top: .65rem; padding-inline-start: .65rem; }
+.trader-numbers { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .35rem 0; }
+.trader summary, .trader .btn { min-height: 44px; line-height: 1.5; }
+.trader summary { cursor: pointer; padding: .55rem 0; font-weight: 600; }
+.trader details form + form { border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem; }
+.trader label { display: block; margin: .55rem 0 .25rem; }
+.trader input.form-control {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  padding: .4rem .55rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem;
+}
+.trader label.trader-confirm { margin: .7rem 0; }
+.trader .trader-primary, .trader .trader-button { padding: .55rem .75rem; font-weight: 650; }
+.trader .trader-primary { background: var(--action); color: #fff; }
+.trader .trader-button { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.trader .trader-shortcut { display: block; margin-bottom: .9rem; }
+.trader-notice { border-inline-start: 3px solid #ba831d; padding-inline-start: .65rem; }
+.trader .alert { border-inline-start: 3px solid var(--action); padding: .55rem; margin: .55rem 0; }
+.trader .alert-warning, .trader .alert-danger { border-inline-start-color: #ba831d; }

@@ -74,6 +74,6 @@
   {% else %}
     <p class="alert alert-warning">Sin evidencia vigente. {% if pending %}Aplicación pendiente o diario actualizado. Consultá o pedí evidencia nueva.{% elif invalid %}Evidencia vencida o inválida.{% else %}Control o diario no disponible.{% endif %} No avanzar.</p>
   {% endif %}
-  <a href="{% url 'trader_buy' %}">Compra manual V2</a>
+  <a href="{% url 'trader_buy' %}">Portafolio y operaciones V2</a>
 </main>
 {% endblock %}

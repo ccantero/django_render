@@ -274,7 +274,7 @@ class BuyViews(TestCase):
     def test_run_is_not_health_and_missing_evidence_is_safe(self, current):
         BotControl.objects.create(pk=1, is_paused=False)
         page = self.client.get(PAGE, {"symbol": "ETHUSDT"})
-        self.assertContains(page, "Estado solicitado · RUN")
+        self.assertContains(page, "Global · <strong>RUN</strong>")
         self.assertContains(page, "Salud del Worker · sin verificar")
         self.assertContains(page, "Saldo V2 no disponible")
         self.assertNotContains(page, "journal_usdt")
@@ -813,33 +813,6 @@ class BuyJournal(TransactionTestCase):
         self.assertEqual(current["accounting_summary"]["child_count"], 2)
         self.assertEqual(self.client.post(SUBMIT, self.data).json(), current)
         self.assertContains(restored.get(PAGE, {"symbol": "BTCUSDT"}), "Saldo V2 no disponible")
-        with connection.cursor() as cur:
-            cur.execute("""
-                UPDATE v2.messages SET payload='{"symbol_catalog":{"markets":[
-                    {"symbol":"ETHUSDT","base_asset":"ETH","quote_asset":"USDT"}]}}'
-                    WHERE seq=1;
-                UPDATE v2.messages SET recorded_at=now() WHERE revision=4;
-                UPDATE v2.streams SET next_seq=12;
-                INSERT INTO v2.messages(stream_id,seq,type,payload)
-                    SELECT stream_id,11,'LotMovement','{}'::jsonb FROM v2.streams;
-                CREATE TABLE v2.projections(stream_id uuid, cursor bigint, state_hash text, state json);
-                INSERT INTO v2.projections
-                    SELECT stream_id,11,NULL,json_build_object('account_ref','fixture','watermark',11,
-                        'balances',json_build_object('USDT','90','ETH','0.4'),
-                        'lots',json_build_object(%s::text,json_build_object(
-                            'asset','ETH','quantity','0.1','policy','TRADING')))
-                    FROM v2.streams;
-                UPDATE v2.projections SET state_hash=encode(sha256(convert_to(state::text,'UTF8')),'hex');
-                UPDATE v2.messages SET accounting_state_hash=(SELECT state_hash FROM v2.projections)
-                    WHERE seq=11
-            """, [self.op])
-        page = restored.get(PAGE, {"symbol": "BTCUSDT"})
-        self.assertContains(page, "0.4 ETH")
-        self.assertContains(page, "Lote de esta compra · 0.1 ETH")
-        self.assertContains(page, "Corte contable 11")
-        with connection.cursor() as cur:
-            cur.execute("UPDATE v2.projections SET cursor=10")
-        self.assertContains(restored.get(PAGE, {"symbol": "ETHUSDT"}), "Saldo V2 no disponible")
 
     def test_unrelated_draft_cannot_skip_the_current_intent(self):
         from core import trader

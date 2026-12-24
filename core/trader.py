@@ -82,31 +82,40 @@ class _JournalSocket:
 def bounded(call, *args):
     if "v2" not in connections:
         return call(*args)  # Local SQLite or guarded disposable test settings.
-    if not _JOURNAL_SLOTS.acquire(blocking=False):
+    return bounded_read_or_write("v2", _JOURNAL_SLOTS, _JOURNAL_SECONDS, call, *args)
+
+
+def bounded_read_or_write(alias, slots, seconds, call, *args):
+    if not slots.acquire(blocking=False):
         raise DatabaseError("journal busy")
     result = Future()
     handle = _JournalSocket()
-    deadline = monotonic() + _JOURNAL_SECONDS
+    deadline = monotonic() + seconds
 
     def invoke():
+        error = None
         try:
             _local.deadline = deadline
             _local.handle = handle
             _check_deadline()
-            result.set_result(call(*args))
+            value = call(*args)
         except Exception as exc:
-            result.set_exception(exc)
+            error = exc
         finally:
             try:
-                connections["v2"].close()
+                connections[alias].close()
             finally:
                 handle.close()
-                _JOURNAL_SLOTS.release()
+                slots.release()
+                if error is None:
+                    result.set_result(value)
+                else:
+                    result.set_exception(error)
 
     try:
-        Thread(target=invoke, daemon=True, name="v2-journal").start()
+        Thread(target=invoke, daemon=True, name=alias).start()
     except RuntimeError as exc:
-        _JOURNAL_SLOTS.release()
+        slots.release()
         raise DatabaseError("journal unavailable") from exc
     try:
         return result.result(timeout=max(0, deadline - monotonic()))
@@ -116,7 +125,11 @@ def bounded(call, *args):
 
 
 def _journal():
-    db = connections["v2" if "v2" in connections else "default"]
+    return bounded_connection("v2" if "v2" in connections else "default")
+
+
+def bounded_connection(alias):
+    db = connections[alias]
     if hasattr(_local, "handle"):
         _local.handle.attach(db)
     return db
@@ -145,6 +158,14 @@ def _stamp(value):
 
 
 def _payload(account, owner, operation, symbol, budget, now, watermark):
+    return _manual_payload(account, owner, operation, dict(symbol=symbol, quote_budget=budget), now, watermark)
+
+
+def _manual_payload(account, owner, operation, intention, now, watermark):
+    sell = "planned_to_sell" in intention
+    side = {"operation": "SELL", "inventory_scope": "TRADING", "intent": "DISCRETIONARY"} if sell else {
+        "operation": "BUY",
+    }
     clock = _stamp(now)
     context = {
         "clock": clock, "economic_watermark": watermark,
@@ -153,11 +174,11 @@ def _payload(account, owner, operation, symbol, budget, now, watermark):
         "positions": [], "policy_version": "manual-v1",
     }
     requested = {
-        "operation": "BUY", "symbol": symbol, "quote_budget": budget,
+        **side, **intention,
         "created_at": clock, "expires_at": _stamp(now + timedelta(seconds=TTL)),
         "decision_watermark": watermark, "max_state_lag": 0,
         "max_observation_age_seconds": TTL, "context": context,
-        "reason": "Confirmed manual PWA BUY",
+        "reason": "Confirmed manual PWA SELL" if sell else "Confirmed manual PWA BUY",
     }
     return _wire_payload(account, TRADER, operation, _key(owner, operation), requested)
 
@@ -200,7 +221,7 @@ def current(owner):
         cur.execute("""
             SELECT operation_id FROM v2.messages
             WHERE stream_id=%s AND account_ref=%s AND trader_id=%s
-              AND type='BuyRequest' AND revision=1
+              AND type IN ('BuyRequest','SellRequest') AND revision=1
               AND submission_key=%s || operation_id::text
             ORDER BY seq DESC LIMIT 1
         """, [stream, account, TRADER, f"{owner}:"])
@@ -257,9 +278,9 @@ def _lookup(trader_id, key, operation, *, agent=False):
                 AND original.operation_id=m.operation_id AND original.revision=1
             WHERE m.stream_id=%s AND m.account_ref=%s AND m.operation_id=%s
               AND m.revision IS NOT NULL AND m.trader_id=%s AND m.submission_key=%s
-              AND (m.type='BuyRequest' OR (%s AND m.type='SellRequest'))
+              AND m.type IN ('BuyRequest','SellRequest')
             ORDER BY m.revision DESC LIMIT 1
-        """, [stream, account, operation, trader_id, key, agent])
+        """, [stream, account, operation, trader_id, key])
         row = cur.fetchone()
         if not row:
             return None
@@ -290,8 +311,10 @@ def _lookup(trader_id, key, operation, *, agent=False):
                                  recorded_at=requested["created_at"]),
                 movements=[],
             )
-        else:
+        elif kind == "BuyRequest":
             result["quote_budget"] = requested["quote_budget"]
+        else:
+            result.update(operation="SELL", planned_to_sell=requested["planned_to_sell"])
         if payload["status"] == "SUCCESS":
             cur.execute("""
                 SELECT payload->>'reason', payload->>'asset', payload->>'quantity_delta',
@@ -316,6 +339,10 @@ def _lookup(trader_id, key, operation, *, agent=False):
 
 def publish(owner, operation, symbol, budget):
     return _publish(owner, operation, {"symbol": symbol, "quote_budget": budget})
+
+
+def publish_sell(owner, operation, symbol, quantity):
+    return _publish(owner, operation, {"symbol": symbol, "planned_to_sell": quantity})
 
 
 def publish_agent(trader_id, idempotency_key, intention):
@@ -395,7 +422,8 @@ def _publish(owner, operation, intention, *, agent=False):
             if saved["context"].get("receipt_only") is True:
                 saved["context"] = None
         else:
-            saved = {name: existing[name] for name in intention}
+            saved = {name: existing[name] for name in ("symbol", "quote_budget", "planned_to_sell")
+                     if name in existing}
         if _json(saved) != _json(intention):
             raise Conflict
         return existing
@@ -443,7 +471,7 @@ def _publish(owner, operation, intention, *, agent=False):
         if agent:
             payload, digest = _agent_payload(account, trader_id, operation, key, intention, now, watermark)
         else:
-            payload, digest = _payload(account, owner, operation, intention["symbol"], intention["quote_budget"], now, watermark)
+            payload, digest = _manual_payload(account, owner, operation, intention, now, watermark)
         kind = "BuyRequest" if payload["requested"]["operation"] == "BUY" else "SellRequest"
         cur.execute("""
             INSERT INTO v2.messages
