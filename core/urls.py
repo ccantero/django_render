@@ -22,6 +22,7 @@ urlpatterns = [
     path("bot/internal-buy/", trader_views.internal_buy, name="internal_buy"),
     path("bot/buy/", trader_views.buy, name="trader_buy"),
     path("api/traders/submit/", trader_views.submit, name="trader_submit"),
+    path("api/traders/portfolio/", trader_views.portfolio, name="trader_portfolio"),
     path("api/traders/requests/<uuid:operation>/", trader_views.status, name="trader_status"),
     path('bot/status/', views.bot_status, name='bot_status'),
     path('bot/stop/', views.bot_stop, name='bot_stop'),

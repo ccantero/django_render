@@ -178,10 +178,14 @@
 				<input type="hidden" name="next" value="{{ request.get_full_path }}">
 				<label for="bot-resume-reason">Motivo (opcional)</label>
 				<input id="bot-resume-reason" class="form-control mb-2" type="text" name="reason" maxlength="500" autocomplete="off">
+				<label class="bot-control-confirm" for="bot-resume-confirm">
+					<input id="bot-resume-confirm" type="checkbox" name="confirm" value="yes" required>
+					<span>Confirmo solicitar la reanudación. Puede habilitar compras reales.</span>
+				</label>
 				<button type="submit" class="btn btn-outline-success">Solicitar reanudación</button>
 			</form>
 			<button type="button" class="btn btn-outline-secondary mt-3" data-bot-control-retry hidden>Reintentar el pedido</button>
-			<a class="btn btn-outline-primary mt-3" href="{% url 'trader_buy' %}">Compra manual V2</a>
+			<a class="btn btn-outline-primary mt-3" href="{% url 'trader_buy' %}">Portafolio y operaciones V2</a>
 		</div>
 		<script src="{% static 'core/js/bot_control.js' %}"></script>
 	</div>

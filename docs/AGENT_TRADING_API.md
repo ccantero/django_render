@@ -1,6 +1,6 @@
 ---
 doc_id: agent-trading-api
-doc_version: 1.1.0
+doc_version: 1.1.1
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -8,6 +8,9 @@ source_repo: django_render
 ---
 
 # V2 Trader HTTP API
+
+The same credential can read the bound [V2 portfolio](V2_TRADER_PORTFOLIO.md)
+for accounting, exposure, capacity and request evidence.
 
 Use HTTPS to publish an external BUY or discretionary SELL and read its
 latest V2 journal revision. Django records the intention and serves its

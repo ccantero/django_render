@@ -73,6 +73,7 @@ def version(request):
 PAUSE_REQUESTED_MESSAGE = "Pausa solicitada"
 RESUME_REQUESTED_MESSAGE = "Reanudación solicitada"
 PAUSE_CONFIRM_MESSAGE = "Confirmá la solicitud de pausa antes de continuar. No se registró ningún cambio."
+RESUME_CONFIRM_MESSAGE = "Confirmá la solicitud de reanudación antes de continuar. No se registró ningún cambio."
 BOT_CONTROL_UPDATE_FIELDS = ["is_paused", "reason", "updated_by", "updated_at"]
 
 
@@ -163,13 +164,14 @@ def _json_object(request):
 	return body
 
 
-def _pause_is_confirmed(request):
+def _control_is_confirmed(request):
 	if request.POST.get("confirm") == "yes":
 		return True
 	body = _json_object(request)
 	if not body:
 		return False
-	return body.get("confirm") in ("yes", True)
+	confirm = body.get("confirm")
+	return confirm == "yes" or confirm is True
 
 
 def _submitted_reason(request):
@@ -190,12 +192,12 @@ def _apply_control(request, *, paused):
 	return control
 
 
-def _confirmation_required(request):
+def _confirmation_required(request, message):
 	if _client_wants_html(request):
-		messages.error(request, PAUSE_CONFIRM_MESSAGE)
+		messages.error(request, message)
 		return redirect(_safe_control_redirect(request))
 	return JsonResponse(
-		{"error": "confirmation_required", "detail": PAUSE_CONFIRM_MESSAGE},
+		{"error": "confirmation_required", "detail": message},
 		status=400,
 	)
 
@@ -222,8 +224,8 @@ def bot_status(request):
 @staff_or_superuser_required
 @require_POST
 def bot_stop(request):
-	if not _pause_is_confirmed(request):
-		return _confirmation_required(request)
+	if not _control_is_confirmed(request):
+		return _confirmation_required(request, PAUSE_CONFIRM_MESSAGE)
 	control = _apply_control(request, paused=True)
 	return _control_response(request, control, message=PAUSE_REQUESTED_MESSAGE)
 
@@ -231,6 +233,8 @@ def bot_stop(request):
 @staff_or_superuser_required
 @require_POST
 def bot_resume(request):
+	if not _control_is_confirmed(request):
+		return _confirmation_required(request, RESUME_CONFIRM_MESSAGE)
 	control = _apply_control(request, paused=False)
 	return _control_response(request, control, message=RESUME_REQUESTED_MESSAGE)
 

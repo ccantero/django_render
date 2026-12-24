@@ -1,112 +1,209 @@
 {% extends "base.html" %}
+{% load l10n static trader_numbers %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'core/css/trader.css' %}">
+{% endblock %}
 {% block content %}
-<main class="mx-auto py-4" style="max-width: 32rem; overflow-wrap: anywhere">
-  <a href="{% url 'dashboard' %}#control-seguro">Volver al control</a>
-  <p><a href="{% url 'internal_buy' %}">Trader interno y evidencia V2</a></p>
-  <h1 class="h3 mt-3">Compra manual V2</h1>
-  {% if error %}
-    <div class="alert alert-warning">
-      {% if error == 'journal_unavailable' %}
-        No se pudo verificar el diario V2. Si ya enviaste la solicitud, el resultado es incierto.
-        No inicies otra compra.
-      {% elif error == 'invalid_buy' %}
-        Revisá el símbolo, el importe y la confirmación.
-      {% else %}
-        La solicitud no coincide o sigue en curso. Consultá su estado antes de continuar.
-      {% endif %}
+<main class="trader">
+  <header class="trader-header">
+    <div>
+      <a class="trader-back" href="{% url 'dashboard' %}">← Panel</a>
+      <h1>Portafolio V2</h1>
     </div>
-    <a class="btn btn-primary" href="{% url 'trader_buy' %}">Volver a consultar</a>
-  {% else %}
-    <p class="small mb-1">Estado solicitado · {{ desired|default:"sin datos" }}<br>
-      Salud del Worker · sin verificar<br>
-      BUY habilitado, fondos libres y cupos · sin verificar</p>
-    <p class="small">Diario V2 configurado<br><code>{{ stream }}</code></p>
-    <p class="small">Solicitud / operación<br><code>{{ request_id }}</code></p>
-    {% if result %}
-      <h2 class="h5">{{ result.symbol }} · {{ result.quote_budget }} USDT</h2>
-      <p>Publicada · Revisión {{ result.revision }} · <strong>{{ result.status }}</strong></p>
-      {% if result.status == 'SUCCESS' %}
-        <div class="alert alert-success">Compra ejecutada · {{ result.outcome.execution_kind }}</div>
-        <p>Base ejecutada {{ result.outcome.executed_base_quantity }}<br>
-          Importe ejecutado {{ result.outcome.executed_quote_quantity }} USDT</p>
-        <h3 class="h6">Comisiones</h3>
-        {% for fee in result.outcome.fees %}<div>{{ fee.quantity }} {{ fee.asset }}</div>{% empty %}Sin comisiones registradas{% endfor %}
-        <h3 class="h6 mt-3">Movimientos del diario ({{ result.movements|length }}/{{ result.accounting_summary.child_count }})</h3>
-        {% for m in result.movements %}<p>{{ m.reason }} · {{ m.delta }} {{ m.asset }}<br>{{ m.lot_id|default:"" }}</p>{% endfor %}
-      {% elif result.status == 'FAIL' %}
-        <div class="alert alert-danger">Sin ejecución.</div>
-      {% elif result.status == 'UNKNOWN' %}
-        <div class="alert alert-warning">Resultado incierto. Puede haber ejecución. No repitas la compra.</div>
+    <a class="btn trader-button" href="{% url 'trader_buy' %}">Actualizar</a>
+  </header>
+
+  {% if portfolio %}
+    <section class="trader-card" aria-labelledby="capital-title">
+      <div class="trader-section-title">
+        <h2 id="capital-title">Capital y cupos</h2>
+        {% if portfolio.publication %}
+          <span class="trader-tag">{% if portfolio.publication.freshness == "FRESH" %}Vigente al consultar{% else %}Publicación vencida{% endif %}</span>
+        {% endif %}
+      </div>
+      {% if portfolio.capital %}
+        <dl class="trader-stats">
+          <div><dt>USDT sin comprometer</dt><dd>{{ portfolio.capital.journal_usdt_net_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
+          <div><dt>Cupos libres conservadores</dt><dd>{% if portfolio.buy_eligibility %}{{ portfolio.buy_eligibility.free_position_slots.lower }} de {{ portfolio.buy_eligibility.max_positions }}{% else %}Sin datos{% endif %}</dd></div>
+          <div><dt>USDT en el diario</dt><dd>{{ portfolio.capital.journal_usdt|es_ar_decimal:2 }}</dd></div>
+          <div><dt>Compromisos USDT</dt><dd>{{ portfolio.capital.unresolved_usdt_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
+        </dl>
+        <p class="trader-note">Capital del diario. Fondos libres en Binance desconocidos.</p>
+        {% if portfolio.buy_eligibility %}
+          <p class="trader-note">Cupos ocupados con reservas · {{ portfolio.buy_eligibility.effective_occupied_positions.upper }}. Incluye exposición sin valoración.</p>
+        {% endif %}
       {% else %}
-        <div class="alert alert-info">En proceso. La publicación no confirma la compra.</div>
+        <p class="trader-notice">Saldo V2 no disponible. {% if portfolio.accounting.status == "STALE" %}El corte contable venció.{% else %}No hay un corte contable verificable.{% endif %}</p>
       {% endif %}
-      {% if result.status == 'UNKNOWN' and result.observed_execution %}
-        <p>Datos parciales · Base {{ result.observed_execution.executed_base_quantity|default:"sin datos" }}
-          · USDT {{ result.observed_execution.executed_quote_quantity|default:"sin datos" }}</p>
+      {% if portfolio.publication %}
+        <p class="trader-note">Publicado <time datetime="{{ portfolio.publication.published_at }}">{{ portfolio.publication.published_at }}</time>
+          {% if portfolio.projection_economic_seq != None %} · Corte contable {{ portfolio.projection_economic_seq }}{% endif %}</p>
       {% endif %}
-      {% if result.outcome.fills %}
-        <details class="my-2"><summary>Ejecuciones de Binance</summary>
-          {% for fill in result.outcome.fills %}
-            <p>#{{ fill.trade_id }} · Base {{ fill.base_quantity }} · {{ fill.quote_quantity }} USDT<br>
-              Comisión {{ fill.commission_quantity }} {{ fill.commission_asset }}</p>
+      {% if portfolio.status == "UNAVAILABLE" %}<p class="trader-note"><code>{{ portfolio.reason }}</code></p>{% endif %}
+      {% if portfolio.requests %}
+        <p class="trader-note">Cola verificada · {{ portfolio.requests.pending_count }} pendientes · {{ portfolio.requests.submitting_count }} en envío · {{ portfolio.requests.unknown_count }} inciertas</p>
+        {% if portfolio.requests.detail %}
+          <details>
+            <summary>Solicitudes sin resolver</summary>
+            <ul>
+              {% for pending in portfolio.requests.detail %}
+                <li>{{ pending.symbol|default_if_none:"Sin símbolo" }} · {{ pending.type }} · {{ pending.status }}</li>
+              {% endfor %}
+            </ul>
+            {% if portfolio.requests.detail_omitted_count %}<p>{{ portfolio.requests.detail_omitted_count }} solicitudes adicionales.</p>{% endif %}
+          </details>
+        {% endif %}
+      {% elif portfolio.capital %}
+        <p class="trader-note">{% if portfolio.accounting.request_metadata == "STALE" %}Cola desactualizada. El diario avanzó desde la captura.{% else %}Cola sin verificar.{% endif %}</p>
+      {% endif %}
+      <p class="trader-note">Patrimonio total, PnL realizado y PnL no realizado · Sin datos</p>
+    </section>
+  {% endif %}
+
+  {% if on_token %}
+    <section class="trader-card" id="buy-controls" aria-labelledby="controls-title">
+      <div class="trader-section-title">
+        <h2 id="controls-title">Controles BUY</h2>
+        <a href="{% url 'internal_buy' %}">Ver evidencia</a>
+      </div>
+      <div class="trader-controls">
+        <details>
+          <summary>Global · <strong>{{ desired|default:"Sin datos" }}</strong></summary>
+          <form method="post" action="{% url 'bot_stop' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'trader_buy' %}#buy-controls">
+            <label><input type="checkbox" name="confirm" value="yes" required> Confirmo solicitar PAUSE.</label>
+            <button class="btn trader-button" type="submit">Solicitar PAUSE</button>
+          </form>
+          <form method="post" action="{% url 'bot_resume' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'trader_buy' %}#buy-controls">
+            <label><input type="checkbox" name="confirm" value="yes" required> Confirmo solicitar RUN. Puede habilitar compras reales.</label>
+            <button class="btn trader-button" type="submit">Solicitar RUN</button>
+          </form>
+        </details>
+        <details>
+          <summary>Interno · <strong>{{ internal_state|default:"Sin configurar" }}</strong></summary>
+          <form method="post" action="{% url 'internal_buy' %}">
+            {% csrf_token %}
+            <input type="hidden" name="return_to" value="portfolio">
+            <button class="btn trader-button" name="action" value="OFF">Solicitar OFF</button>
+          </form>
+          <form method="post" action="{% url 'internal_buy' %}">
+            {% csrf_token %}
+            <input type="hidden" name="return_to" value="portfolio">
+            <input type="hidden" name="on_token" value="{{ on_token }}">
+            <label><input type="checkbox" name="confirm" value="yes" required> Confirmo permitir compras automáticas cuando el control global esté en RUN.</label>
+            <button class="btn trader-button" name="action" value="ON">Solicitar ON</button>
+          </form>
+        </details>
+      </div>
+      <p class="trader-note">Estados solicitados. Salud del Worker · sin verificar.</p>
+    </section>
+  {% endif %}
+
+  {% if error %}
+    <section class="trader-card" id="operation">
+      <p class="trader-notice" role="alert">
+        {% if error == 'journal_unavailable' %}No se pudo consultar el diario. Si ya enviaste una solicitud, puede haberse ejecutado. Actualizá para recuperar su estado.
+        {% elif error == 'portfolio_unavailable' %}El portafolio debe estar disponible para enviar una venta nueva. Volvé a consultar. Si ya enviaste una operación, podés recuperar su estado.
+        {% elif error == 'invalid_buy' or error == 'invalid_sell' %}Revisá el símbolo, el importe y la confirmación.
+        {% else %}La solicitud no coincide o sigue en curso. Consultá su estado antes de continuar.{% endif %}
+      </p>
+      <a class="btn trader-button" href="{% url 'trader_buy' %}#operation">Volver a consultar</a>
+    </section>
+  {% elif result %}
+    <section class="trader-card" id="operation" aria-labelledby="operation-title">
+      {% include "includes/trader_operation.html" %}
+      <small>Operación <code>{{ request_id }}</code></small>
+    </section>
+  {% else %}
+    <a class="btn trader-primary trader-shortcut" href="#operation">Ir a comprar</a>
+  {% endif %}
+
+  {% if portfolio.holdings %}
+    <section class="trader-card" id="positions" aria-labelledby="positions-title">
+      <div class="trader-section-title"><h2 id="positions-title">Posiciones</h2><span class="trader-tag">{{ portfolio.holdings.positive_asset_count }} activos</span></div>
+      <p class="trader-note">
+        {% if portfolio.operational.status == "FRESH" %}Valoraciones vigentes
+        {% elif portfolio.operational.status == "PARTIAL" %}Valoraciones parciales
+        {% elif portfolio.operational.status == "STALE" %}Valoraciones vencidas
+        {% else %}Valoraciones sin datos{% endif %}
+      </p>
+      {% for holding in portfolio.holdings.detail %}
+        <article class="trader-position">
+          <div class="trader-section-title">
+            <h3>{{ holding.asset }}{% if holding.symbol %} <small>{{ holding.symbol }}</small>{% endif %}</h3>
+            <span class="trader-tag">{% if holding.classification == "MATERIAL" %}Material{% elif holding.classification == "DUST" %}Residual{% elif holding.classification == "UNKNOWN" %}Sin valoración{% else %}Saldo del diario{% endif %}</span>
+          </div>
+          {% if holding.journal_quantity != None %}<p class="trader-note">Saldo neto · {{ holding.journal_quantity|es_ar_decimal }} {{ holding.asset }}</p>{% endif %}
+          {% for policy, scope in holding.scopes.items %}
+            <div class="trader-scope">
+              <strong>{{ policy }}</strong> · {{ scope.quantity|es_ar_decimal }} {{ holding.asset }}
+              <dl class="trader-numbers">
+                <div><dt>Costo</dt><dd>{% if scope.cost_basis_usdt != None %}{{ scope.cost_basis_usdt|es_ar_decimal:2 }} USDT{% else %}Desconocido{% endif %}</dd></div>
+                <div><dt>Valor</dt><dd>{% if scope.value_usdt != None %}{{ scope.value_usdt|es_ar_decimal:2 }} USDT{% else %}Sin datos{% endif %}</dd></div>
+                {% if scope.market_value_minus_cost_usdt != None %}
+                  <div><dt>Valor menos costo</dt><dd>{{ scope.market_value_minus_cost_usdt|es_ar_decimal:2 }} USDT</dd></div>
+                {% endif %}
+              </dl>
+              {% if policy == "TRADING" and holding.symbol and holding.classification == "MATERIAL" and scope.value_usdt != None and not result and not error %}
+                <details>
+                  <summary>Vender {{ holding.asset }}</summary>
+                  <form method="post" action="{% url 'trader_submit' %}" autocomplete="off">
+                    {% csrf_token %}
+                    <input type="hidden" name="request_id" value="{{ request_id }}">
+                    <input type="hidden" name="operation" value="SELL">
+                    <input type="hidden" name="symbol" value="{{ holding.symbol }}">
+                    <label for="sell-{{ forloop.parentloop.counter }}">Cantidad de {{ holding.asset }} · TRADING</label>
+                    <input id="sell-{{ forloop.parentloop.counter }}" class="form-control" name="base_quantity"
+                           type="number" min="0" max="{{ scope.quantity|unlocalize }}" step="any" inputmode="decimal" required>
+                    <label class="trader-confirm"><input type="checkbox" name="confirm" value="yes" required> Confirmo solicitar una venta real en Binance.</label>
+                    <button class="btn trader-primary" type="submit">Enviar solicitud SELL</button>
+                  </form>
+                </details>
+              {% endif %}
+            </div>
           {% endfor %}
+        </article>
+      {% empty %}
+        <p>Sin posiciones en el corte verificado.</p>
+      {% endfor %}
+      {% if portfolio.holdings.detail_omitted_count %}<p>{{ portfolio.holdings.detail_omitted_count }} activos adicionales fuera del detalle publicado.</p>{% endif %}
+      {% if portfolio.lots.detail %}
+        <details>
+          <summary>Costos por lote</summary>
+          <ul>
+            {% for lot in portfolio.lots.detail %}
+              <li>{{ lot.remaining_quantity|es_ar_decimal }} {{ lot.asset }} · {{ lot.scope }} ·
+                {% if lot.cost_basis_usdt != None %}{{ lot.cost_basis_usdt|es_ar_decimal:2 }} USDT
+                {% else %}Costo total desconocido · subtotal conocido {{ lot.known_cost_basis_usdt|es_ar_decimal:2 }} USDT{% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% if portfolio.lots.detail_omitted_count %}<p>{{ portfolio.lots.detail_omitted_count }} lotes adicionales.</p>{% endif %}
         </details>
       {% endif %}
-      {% if result.applied_control_version %}<p>Control evaluado · {{ result.applied_control_version }}</p>{% endif %}
-      {% if result.error_code %}<p>Motivo · {{ result.error_code }} {{ result.reason|default:"" }}</p>{% endif %}
-      {% if result.wait_reason %}<p>Espera · {{ result.wait_reason }}</p>{% endif %}
-      {% if result.order_id %}<p>Orden Binance · {{ result.order_id }}</p>{% endif %}
-      <p class="small">Cliente Binance · {{ result.client_order_id }}</p>
-      <p><a href="{% url 'trader_status' request_id %}">Ver evidencia JSON</a></p>
-      {% if result.status == 'SUCCESS' or result.status == 'FAIL' %}
-        <form method="post" action="{% url 'trader_submit' %}">{% csrf_token %}
-          <input type="hidden" name="request_id" value="{{ request_id }}">
-          <button class="btn btn-outline-secondary" name="new" value="yes">Preparar otra solicitud</button>
-        </form>
-      {% else %}
-        <a class="btn btn-primary btn-block btn-lg" href="{% url 'trader_buy' %}">Actualizar estado</a>
-      {% endif %}
-    {% endif %}
-    <section class="border rounded p-3 my-3">
-      <form method="get" action="{% url 'trader_buy' %}">
-        {% if result %}
-          <input type="hidden" name="symbol" value="{{ result.symbol }}">
-        {% else %}
-          <label for="check-symbol">Consultar saldo antes de comprar</label>
-          <input class="form-control mb-2" id="check-symbol" name="symbol" placeholder="ETHUSDT"
-                 value="{{ symbol }}" maxlength="40" required autocapitalize="characters">
-        {% endif %}
-        <button class="btn btn-outline-primary btn-block">Consultar saldo V2</button>
-      </form>
-      {% if balances %}
-        <p class="mt-2 mb-1">{{ symbol }} · {{ balances.cash }} USDT en el diario<br>
-          Saldo neto · {% if balances.quantity != None %}{{ balances.quantity }} {{ balances.asset }}{% else %}sin registro{% endif %}
-          {% if result.status == 'SUCCESS' %}<br>Lote de esta compra · {{ balances.lot|default:"sin registro" }} {{ balances.asset }}{% endif %}</p>
-        <small>Última actividad registrada del Worker · {{ balances.activity|date:"c" }}<br>
-          Secuencia {{ balances.tip }} · Corte contable {{ balances.anchor }}<br>
-          El saldo contable no confirma fondos libres en Binance.</small>
-      {% elif check %}
-        <p class="mt-2 mb-0">Saldo V2 no disponible. Verificá el símbolo, el acceso y la vigencia de los datos.</p>
-      {% endif %}
+      <p class="trader-note">HOLD está protegido. El Worker verifica saldo, filtros, comisiones y admisión de cada orden.</p>
     </section>
-    {% if not result %}
+  {% endif %}
+
+  {% if not result and not error %}
+    <section class="trader-card" id="operation" aria-labelledby="operation-title">
+      <h2 id="operation-title">Comprar</h2>
       <form method="post" action="{% url 'trader_submit' %}" autocomplete="off">
         {% csrf_token %}
         <input type="hidden" name="request_id" value="{{ request_id }}">
         <label for="symbol">Símbolo de Binance</label>
-        <input class="form-control form-control-lg mb-3" id="symbol" name="symbol" placeholder="ETHUSDT"
-               autocapitalize="characters" maxlength="40" required>
+        <input class="form-control" id="symbol" name="symbol" placeholder="ETHUSDT"
+               autocapitalize="characters" maxlength="40" value="{{ symbol }}" required>
         <label for="budget">Presupuesto en USDT</label>
-        <input class="form-control form-control-lg mb-3" id="budget" name="quote_budget"
+        <input class="form-control" id="budget" name="quote_budget"
                type="number" value="10" step="any" min="0" inputmode="decimal" required>
-        <label class="alert alert-warning d-flex align-items-center">
-          <input class="mr-3" type="checkbox" name="confirm" value="yes" required>
-          Confirmo que esta solicitud puede generar una compra real en Binance.
-        </label>
-        <button type="submit" class="btn btn-primary btn-lg btn-block">Enviar solicitud BUY</button>
-        <p class="small mt-3">El Worker valida y ejecuta. Si se corta la conexión, volvé a esta página para consultar el estado.</p>
+        <label class="trader-confirm"><input type="checkbox" name="confirm" value="yes" required> Confirmo solicitar una compra real en Binance.</label>
+        <button type="submit" class="btn trader-primary">Enviar solicitud BUY</button>
+        <p class="trader-note">El Worker decide la admisión. Si se corta la conexión, actualizá para recuperar el estado de la solicitud.</p>
       </form>
-    {% endif %}
+    </section>
   {% endif %}
 </main>
 {% endblock %}
