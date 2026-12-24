@@ -129,7 +129,7 @@ class BotControlStaffAccessTests(TestCase):
         self.client.force_login(self.superuser)
         response = self.client.post(
             self.resume_url,
-            {"reason": "continuar"},
+            {"confirm": "yes", "reason": "continuar"},
             HTTP_ACCEPT="application/json",
         )
         self.assertEqual(response.status_code, 200)

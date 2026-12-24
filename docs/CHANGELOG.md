@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.83
+doc_version: 1.1.84
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -9,7 +9,7 @@ source_repo: django_render
 
 # Changelog
 
-## 3.6.0 - V2 Trader portfolio and mobile trading
+## 4.0.0 - V2 Trader portfolio and mobile trading
 
 - Scoped Trader Bearer GET reads the compact publication through the restricted
   function introduced by BinanceBot migration 0005. Independent evidence
@@ -18,6 +18,12 @@ source_repo: django_render
   confirmed trade requests. Manual discretionary SELL uses TRADING scope and
   the existing durable operator chain. The former full-state balance query
   is removed.
+- Global RUN now requires explicit confirmation on the same staff-only,
+  CSRF-protected endpoint. This changes the contract for unconfirmed resume
+  requests. Confirmed requests retain the existing success payload.
+- An unavailable portfolio blocks new PWA SELL publication. Accepted requests
+  replay and recover through the journal. V2 mobile amounts use Argentine
+  Spanish separators, with exact decimal strings retained for APIs and forms.
 - [API, coordinated rollout, and validation](V2_TRADER_PORTFOLIO.md).
 
 

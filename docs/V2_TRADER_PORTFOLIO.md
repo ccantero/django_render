@@ -1,8 +1,8 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.0.0
+doc_version: 1.0.1
 schema_version: unknown
-runtime_min_version: 3.6.0
+runtime_min_version: 4.0.0
 last_verified_at: 2026-12-24
 source_repo: django_render
 ---
@@ -99,7 +99,11 @@ verified holdings and balances entirely.
   freshness independently. Request detail exposes type, status and symbol.
   The originating Trader still uses its own status endpoint for identities
   and settlement. Portfolio amounts are exact decimal strings. JSON null
-  means unavailable. A string such as `"0"` records a known zero.
+  means unavailable. A string such as `"0"` records a known zero. The PWA
+  uses Argentine Spanish display formatting. A monetary value of
+  `"200.000"` reads `200,00 USDT`, and `"12345.875"` reads `12.345,875 USDT`.
+  Asset quantities keep their significant precision. API strings and form
+  limits keep a decimal point and their original precision.
 - `holdings.detail` reports net journal quantities and TRADING/HOLD scopes,
   with remaining quantity, cost and market value where present. Lot detail
   includes the known cost subtotal even when the total basis is unknown.
@@ -214,9 +218,17 @@ verified holdings and balances entirely.
    controls, and the original operation receipt when available. Inspect BUY
    and eligible SELL confirmation without submitting. Refresh once and check
    the publication progresses. Keep PAUSE until the owner separately authorizes
-   a change. This acceptance uses no test orders.
-7. To roll back, clear the Render reader DSN, or revoke function EXECUTE for an
-   immediate consumer block. Disable the bot's remote flag with a controlled
+   a change and explicitly confirms RUN. This acceptance uses no test
+   orders. New manual PWA SELLs become available once the configured reader
+   returns `AVAILABLE` or `DEGRADED`. The Worker still checks each order.
+   The independent Trader API retains its existing BUY and SELL access.
+7. To roll back, clear the Render reader DSN and apply that configuration,
+   or revoke function EXECUTE to block subsequent reads immediately. Either
+   blocks new PWA SELL checks, including forms already open in the browser.
+   A POST that passed its reader check before the cutoff may still publish.
+   Keep original operation IDs and check their journal status. Previously
+   accepted requests remain recoverable and can still execute. Disable the
+   bot's remote flag with a controlled
    restart if publication itself needs rollback. Keep migration 0005 and all
    journal/accounting data in place. If code rollback is required, use the
    approved forward rollback release and current guarded launcher described
@@ -242,7 +254,9 @@ DJANGO_SKIP_ENV_FILE=1 RUN_V2_PORTFOLIO_POSTGRES=1 \
 The test provisions a fresh loopback-only container. It applies upstream
 migrations, exercises the actual function and scoped Bearer API, checks
 minimal grants, freshness and malformed evidence, and verifies independent
-Trader publication, rate limits and manual recovery. The stock public CI
+Trader publication, rate limits and manual recovery. Disabling the reader
+after rendering a valid SELL form blocks publication. Disabling it after
+acceptance preserves status and idempotent retry. The stock public CI
 runs the standard suite without checking out the private module. Run the
 disposable tests after updating the pinned source.
 

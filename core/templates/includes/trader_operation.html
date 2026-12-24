@@ -1,14 +1,15 @@
+{% load trader_numbers %}
       <h2 id="operation-title">{{ result.symbol }} · {% if result.operation == 'SELL' %}Venta{% else %}Compra{% endif %}</h2>
-      <p>{% if result.operation == 'SELL' %}{{ result.planned_to_sell }} {{ result.symbol|slice:":-4" }} · TRADING{% else %}{{ result.quote_budget }} USDT{% endif %}</p>
+      <p>{% if result.operation == 'SELL' %}{{ result.planned_to_sell|es_ar_decimal }} {{ result.symbol|slice:":-4" }} · TRADING{% else %}{{ result.quote_budget|es_ar_decimal:2 }} USDT{% endif %}</p>
       <p>Publicada · Revisión {{ result.revision }} · <strong>{{ result.status }}</strong></p>
       {% if result.status == 'SUCCESS' %}
         <div class="alert alert-success">{% if result.operation == 'SELL' %}Venta ejecutada{% else %}Compra ejecutada{% endif %} · {{ result.outcome.execution_kind }}</div>
-        <p>Base ejecutada {{ result.outcome.executed_base_quantity }}<br>
-          Importe ejecutado {{ result.outcome.executed_quote_quantity }} USDT</p>
+        <p>Base ejecutada {{ result.outcome.executed_base_quantity|es_ar_decimal }}<br>
+          Importe ejecutado {{ result.outcome.executed_quote_quantity|es_ar_decimal:2 }} USDT</p>
         <h3 class="h6">Comisiones</h3>
-        {% for fee in result.outcome.fees %}<div>{{ fee.quantity }} {{ fee.asset }}</div>{% empty %}Sin comisiones registradas{% endfor %}
+        {% for fee in result.outcome.fees %}<div>{{ fee.quantity|es_ar_decimal }} {{ fee.asset }}</div>{% empty %}Sin comisiones registradas{% endfor %}
         <h3 class="h6 mt-3">Movimientos del diario ({{ result.movements|length }}/{{ result.accounting_summary.child_count }})</h3>
-        {% for m in result.movements %}<p>{{ m.reason }} · {{ m.delta }} {{ m.asset }}<br>{{ m.lot_id|default:"" }}</p>{% endfor %}
+        {% for m in result.movements %}<p>{{ m.reason }} · {{ m.delta|es_ar_decimal }} {{ m.asset }}<br>{{ m.lot_id|default:"" }}</p>{% endfor %}
       {% elif result.status == 'FAIL' %}
         <div class="alert alert-danger">Sin ejecución.</div>
       {% elif result.status == 'UNKNOWN' %}
@@ -17,14 +18,14 @@
         <div class="alert alert-info">En proceso. La publicación todavía no confirma ejecución.</div>
       {% endif %}
       {% if result.status == 'UNKNOWN' and result.observed_execution %}
-        <p>Datos parciales · Base {{ result.observed_execution.executed_base_quantity|default:"sin datos" }}
-          · USDT {{ result.observed_execution.executed_quote_quantity|default:"sin datos" }}</p>
+        <p>Datos parciales · Base {{ result.observed_execution.executed_base_quantity|es_ar_decimal|default:"sin datos" }}
+          · USDT {{ result.observed_execution.executed_quote_quantity|es_ar_decimal:2|default:"sin datos" }}</p>
       {% endif %}
       {% if result.outcome.fills %}
         <details class="my-2"><summary>Ejecuciones de Binance</summary>
           {% for fill in result.outcome.fills %}
-            <p>#{{ fill.trade_id }} · Base {{ fill.base_quantity }} · {{ fill.quote_quantity }} USDT<br>
-              Comisión {{ fill.commission_quantity }} {{ fill.commission_asset }}</p>
+            <p>#{{ fill.trade_id }} · Base {{ fill.base_quantity|es_ar_decimal }} · {{ fill.quote_quantity|es_ar_decimal:2 }} USDT<br>
+              Comisión {{ fill.commission_quantity|es_ar_decimal }} {{ fill.commission_asset }}</p>
           {% endfor %}
         </details>
       {% endif %}

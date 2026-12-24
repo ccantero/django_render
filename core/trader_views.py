@@ -147,6 +147,8 @@ def _submit_form(request):
             return _error(request, "invalid_buy" if side == "BUY" else "invalid_sell", 400)
         publish = trader.publish_sell if side == "SELL" else trader.publish
         result = trader.bounded(publish, request.user.pk, operation, symbol, amount)
+    except trader.PortfolioUnavailable:
+        return _error(request, "portfolio_unavailable", 503)
     except trader.Conflict:
         return _error(request, "IDEMPOTENCY_CONFLICT", 409)
     except DatabaseError:

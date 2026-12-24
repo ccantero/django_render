@@ -11,6 +11,7 @@ from pathlib import Path
 from statistics import median, quantiles
 from time import monotonic, sleep
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import dj_database_url
@@ -239,11 +240,13 @@ def test_portfolio_postgres_end_to_end(disposable_portfolio, settings, monkeypat
 @pytest.mark.django_db(transaction=True)
 @TARGET
 @AGENTS
-def test_disposable_trader_publication_and_recovery(disposable_portfolio, monkeypatch):
+def test_disposable_trader_publication_and_recovery(disposable_portfolio, monkeypatch, settings):
     admin, _, _, _, _, writer_url = disposable_portfolio
     writer = connections["default"].settings_dict.copy() | dj_database_url.parse(writer_url)
     monkeypatch.setitem(connections.databases, "v2", writer)
 
+    reader_url = settings.V2_PORTFOLIO_DATABASE_URL
+    settings.V2_PORTFOLIO_DATABASE_URL = ""
     # Existing external intents keep their wire behavior, idempotency and isolation.
     buy = agent_post(BUY)
     assert buy.status_code == 202, buy.content
@@ -254,17 +257,30 @@ def test_disposable_trader_publication_and_recovery(disposable_portfolio, monkey
     assert agent_get(sell.json()["operation_id"]).json() == sell.json()
     assert agent_post(SELL).status_code == 409
 
+    settings.V2_PORTFOLIO_DATABASE_URL = reader_url
     owner = operator()
     client = Client()
     client.force_login(owner)
-    operation = client.get(PAGE).context["request_id"]
+    page = client.get(PAGE)
+    assert "Vender ETH" in page.content.decode()
+    assert page.context["portfolio"]["status"] == "DEGRADED"  # Journal-only advances made the request cut stale.
+    operation = page.context["request_id"]
     form = dict(request_id=operation, operation="SELL", symbol="ETHUSDT", base_quantity="0.025", confirm="yes")
+    settings.V2_PORTFOLIO_DATABASE_URL = ""
+    rejected = client.post(SUBMIT, form)
+    assert rejected.status_code == 503, rejected.content
+    assert rejected.json()["error"] == "portfolio_unavailable"
+    assert admin.execute("SELECT 1 FROM v2.messages WHERE operation_id=%s", (operation,)).fetchone() is None
+    settings.V2_PORTFOLIO_DATABASE_URL = reader_url
     pending = client.post(SUBMIT, form)
     assert pending.status_code == 202, pending.content
+    settings.V2_PORTFOLIO_DATABASE_URL = ""
     restarted = Client()
     restarted.force_login(owner)
     assert restarted.get(PAGE).context["result"]["operation_id"] == operation
-    assert restarted.post(SUBMIT, form).json() == pending.json()
+    with patch.object(trader_portfolio, "read", side_effect=AssertionError("Recovery queried the portfolio")):
+        assert restarted.post(SUBMIT, form).json() == pending.json()
+        assert restarted.get(f"/api/traders/requests/{operation}/").json() == pending.json()
     conflicting = restarted.post(SUBMIT, form | {"operation": "BUY", "quote_budget": "20"})
     assert conflicting.status_code == 409
     kind, inventory_scope, intent = admin.execute("""

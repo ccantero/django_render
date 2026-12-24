@@ -113,6 +113,40 @@ class BotControlHttpTests(TestCase):
         page = self._dashboard_page()
         self.assertContains(page, CONFIRM_REQUIRED)
 
+    def test_resume_requires_explicit_confirmation_with_valid_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        csrf = "a" * 32
+        client.cookies["csrftoken"] = csrf
+        original = BotControl.objects.create(pk=1, is_paused=True, reason="mantenimiento")
+        for payload in ({}, {"confirm": "no"}, {"confirm": 1}, {"confirm": False}):
+            with self.subTest(payload=payload):
+                response = client.post(
+                    self.resume_url, payload | {"reason": "continuar"}, content_type="application/json",
+                    HTTP_X_CSRFTOKEN=csrf, HTTP_ACCEPT="application/json",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], "confirmation_required")
+                saved = BotControl.objects.get(pk=1)
+                self.assertTrue(saved.is_paused)
+                self.assertEqual(saved.updated_at, original.updated_at)
+                self.assertEqual(saved.reason, original.reason)
+                self.assertIsNone(saved.updated_by)
+
+        response = client.post(self.resume_url, {"confirm": "yes"})
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(BotControl.objects.get(pk=1).is_paused)
+        response = client.post(
+            self.resume_url, {"reason": "continuar"}, HTTP_X_CSRFTOKEN=csrf, HTTP_ACCEPT=BROWSER_ACCEPT,
+        )
+        self.assertRedirects(response, f"{self.dashboard_url}#control-seguro", fetch_redirect_response=False)
+        self.assertTrue(BotControl.objects.get(pk=1).is_paused)
+        response = client.post(
+            self.resume_url, {"confirm": True}, content_type="application/json", HTTP_X_CSRFTOKEN=csrf,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(BotControl.objects.get(pk=1).is_paused)
+
     def test_html_resume_redirects_with_requested_message(self):
         self.client.force_login(self.user)
         control = BotControl.objects.create(pk=1, is_paused=True)
@@ -122,7 +156,7 @@ class BotControlHttpTests(TestCase):
 
         response = self.client.post(
             self.resume_url,
-            {"reason": "continuar", "next": "/dashboard/analytics/"},
+            {"confirm": "yes", "reason": "continuar", "next": "/dashboard/analytics/"},
             HTTP_ACCEPT=BROWSER_ACCEPT,
         )
 
@@ -154,7 +188,7 @@ class BotControlHttpTests(TestCase):
 
         response = self.client.post(
             self.resume_url,
-            {},
+            {"confirm": "yes"},
             HTTP_ACCEPT=BROWSER_ACCEPT,
             HTTP_REFERER="http://testserver/dashboard/churn/",
         )
@@ -167,7 +201,7 @@ class BotControlHttpTests(TestCase):
 
         response = self.client.post(
             self.resume_url,
-            {},
+            {"confirm": "yes"},
             HTTP_ACCEPT=BROWSER_ACCEPT,
             HTTP_REFERER="https://evil.example/dashboard/",
         )
@@ -353,7 +387,7 @@ class BotControlDashboardTests(TestCase):
         self.assertContains(response, DESIRED_STATE_NOTE)
         self.assertContains(response, "Solicitar pausa")
         self.assertContains(response, "Solicitar reanudación")
-        self.assertContains(response, 'name="confirm"')
+        self.assertContains(response, 'id="bot-resume-confirm" type="checkbox" name="confirm" value="yes" required')
         self.assertContains(response, 'name="reason"')
         self.assertContains(response, 'name="next"')
         self.assertContains(response, 'data-status-url="/bot/status/"')

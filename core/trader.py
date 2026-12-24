@@ -28,6 +28,10 @@ class Conflict(Exception):
     pass
 
 
+class PortfolioUnavailable(Exception):
+    pass
+
+
 class PublicationBackpressure(Exception):
     def __init__(self, reason, retry_after):
         super().__init__(reason)
@@ -430,6 +434,19 @@ def _publish(owner, operation, intention, *, agent=False):
 
     stream, account = target()
     connection = _journal()
+    require_portfolio = not agent and "planned_to_sell" in intention
+    if require_portfolio:
+        from core import trader_portfolio
+
+        # A retry already accepted by the journal needs no portfolio evidence.
+        # Keep the independent reader outside the writer transaction.
+        if existing := replay():
+            return existing
+        if trader_portfolio.read()["status"] not in ("AVAILABLE", "DEGRADED"):
+            if existing := replay():
+                return existing
+            raise PortfolioUnavailable
+
     with transaction.atomic(using=connection.alias), connection.cursor() as cur:
         # PostgreSQL 16 bounds each statement and the gaps between them.
         # PostgreSQL 17 adds a native whole-transaction server deadline.
@@ -438,7 +455,7 @@ def _publish(owner, operation, intention, *, agent=False):
         cur.execute("SET LOCAL idle_in_transaction_session_timeout = '4s'")
         cur.execute("SET LOCAL statement_timeout = '5s'")
         cur.execute("SET LOCAL lock_timeout = '2s'")
-        if existing := replay():
+        if not require_portfolio and (existing := replay()):
             return existing
         # JournalView.economic_count. Take the decision snapshot before locking
         # the counter so history reads cannot stall settlement. Worker checks lag.

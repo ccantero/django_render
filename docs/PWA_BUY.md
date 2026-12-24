@@ -1,8 +1,8 @@
 ---
 doc_id: pwa-buy
-doc_version: 1.2.0
+doc_version: 1.2.1
 schema_version: unknown
-runtime_min_version: 3.6.0
+runtime_min_version: 4.0.0
 last_verified_at: 2026-12-17
 source_repo: django_render
 ---
@@ -82,7 +82,11 @@ market data, admission, execution, recovery and accounting.
   A SELL sends `operation=SELL`, `base_quantity` and the same confirmation.
   Its scope and intent are always TRADING and DISCRETIONARY. The page offers
   an action on current marked material TRADING inventory. The Worker checks
-  the actual order against committed inventory and filters.
+  the actual order against committed inventory and filters. New PWA SELL
+  publication requires a usable portfolio response (`AVAILABLE` or
+  `DEGRADED`). When the reader is unavailable, a new SELL returns 503 with
+  `error: portfolio_unavailable`. An accepted operation replays and remains
+  readable through the journal even during reader rollback.
   Browsers redirect to the page. JSON clients receive `published`, identities
   and the latest Worker state (202 for PENDING). GET
   `/api/traders/requests/<operation-uuid>/` returns the same evidence.
@@ -141,8 +145,8 @@ PAUSE version shows **PAUSE efectiva**. A prior RUN attempt can finish
 before that point. A version 1 receipt cannot prove effective PAUSE.
 Already admitted orders still execute or recover. GET never creates a
 missing control. A missing row gives status 503. Initialize it through
-an authorized confirmed PAUSE. The ORM default is paused. Only explicit
-authenticated resume requests RUN.
+an authorized confirmed PAUSE. The ORM default is paused. Request RUN with
+a staff session, valid CSRF and explicit confirmation.
 
 The displayed capacity is a lower bound, reserving unpriced holdings and unresolved BUY assets.
 Optional signed Spot free USDT has a separate timestamp and disappears

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load l10n %}
+{% load l10n trader_numbers %}
 {% block content %}
 <main class="mx-auto py-4" style="max-width:32rem;overflow-wrap:anywhere">
   <a href="{% url 'dashboard' %}#control-seguro">Control seguro · PAUSE / RUN</a>
@@ -41,19 +41,19 @@
       <p>BUY pendientes · {{ receipt.pending_buy_count }}<br>
         BUY SUBMITTING o UNKNOWN · {{ receipt.submitting_or_unknown_buy_count }}<br>
         Todas las operaciones · {{ receipt.submitting_count }} SUBMITTING · {{ receipt.unknown_count }} UNKNOWN<br>
-        Compromisos USDT · {{ receipt.commitments }}</p>
+        Compromisos USDT · {{ receipt.commitments|es_ar_decimal:2 }}</p>
       {% if receipt.pending_buy_count or receipt.submitting_count or receipt.unknown_count or receipt.commitments != "0" %}
         <p class="alert alert-warning">Hay solicitudes o compromisos pendientes. No avanzar.</p>
       {% endif %}
       <p>Cupos libres conservadores · {{ receipt.free_slots }} de {{ receipt.max_positions }}<br>
         Sin valoración · {{ receipt.unpriced }} (reservados)<br>
         Activos con posición · {{ receipt.positions }} · lotes activos {{ receipt.active_lots }}<br>
-        Diario · {{ receipt.journal_usdt }} USDT · corte {{ receipt.anchor }}<br>
-        Binance libre · {% if receipt.exchange %}{{ receipt.exchange.free }} USDT al {{ receipt.exchange.at }}{% else %}sin dato vigente. Verificá en Binance Spot.{% endif %}</p>
+        Diario · {{ receipt.journal_usdt|es_ar_decimal:2 }} USDT · corte {{ receipt.anchor }}<br>
+        Binance libre · {% if receipt.exchange %}{{ receipt.exchange.free|es_ar_decimal:2 }} USDT al {{ receipt.exchange.at }}{% else %}sin dato vigente. Verificá en Binance Spot.{% endif %}</p>
       {% if symbol %}
         <p>{{ symbol }} · universo BUY revisado · {{ receipt.reviewed|yesno:"sí,no" }}<br>
           {% if receipt.asset %}Exposición bloqueante · {{ receipt.blocked|yesno:"sí,no" }}<br>
-            Saldo neto {{ receipt.asset }} · {{ receipt.quantity|default_if_none:"sin registro" }}{% endif %}</p>
+            Saldo neto {{ receipt.asset }} · {{ receipt.quantity|es_ar_decimal|default:"sin registro" }}{% endif %}</p>
       {% endif %}
       <small>Foto puntual válida hasta 60 s si el diario y los controles no cambian. Volvé a consultar antes de operar. El Worker decide admisión, filtros y comisiones.</small>
     </div>

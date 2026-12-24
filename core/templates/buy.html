@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load l10n static trader_numbers %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'core/css/trader.css' %}">
 {% endblock %}
@@ -23,10 +23,10 @@
       </div>
       {% if portfolio.capital %}
         <dl class="trader-stats">
-          <div><dt>USDT sin comprometer</dt><dd>{{ portfolio.capital.journal_usdt_net_commitments|default_if_none:"Sin datos" }}</dd></div>
+          <div><dt>USDT sin comprometer</dt><dd>{{ portfolio.capital.journal_usdt_net_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
           <div><dt>Cupos libres conservadores</dt><dd>{% if portfolio.buy_eligibility %}{{ portfolio.buy_eligibility.free_position_slots.lower }} de {{ portfolio.buy_eligibility.max_positions }}{% else %}Sin datos{% endif %}</dd></div>
-          <div><dt>USDT en el diario</dt><dd>{{ portfolio.capital.journal_usdt }}</dd></div>
-          <div><dt>Compromisos USDT</dt><dd>{{ portfolio.capital.unresolved_usdt_commitments|default_if_none:"Sin datos" }}</dd></div>
+          <div><dt>USDT en el diario</dt><dd>{{ portfolio.capital.journal_usdt|es_ar_decimal:2 }}</dd></div>
+          <div><dt>Compromisos USDT</dt><dd>{{ portfolio.capital.unresolved_usdt_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
         </dl>
         <p class="trader-note">Capital del diario. Fondos libres en Binance desconocidos.</p>
         {% if portfolio.buy_eligibility %}
@@ -106,6 +106,7 @@
     <section class="trader-card" id="operation">
       <p class="trader-notice" role="alert">
         {% if error == 'journal_unavailable' %}No se pudo consultar el diario. Si ya enviaste una solicitud, puede haberse ejecutado. Actualizá para recuperar su estado.
+        {% elif error == 'portfolio_unavailable' %}El portafolio debe estar disponible para enviar una venta nueva. Volvé a consultar. Si ya enviaste una operación, podés recuperar su estado.
         {% elif error == 'invalid_buy' or error == 'invalid_sell' %}Revisá el símbolo, el importe y la confirmación.
         {% else %}La solicitud no coincide o sigue en curso. Consultá su estado antes de continuar.{% endif %}
       </p>
@@ -135,15 +136,15 @@
             <h3>{{ holding.asset }}{% if holding.symbol %} <small>{{ holding.symbol }}</small>{% endif %}</h3>
             <span class="trader-tag">{% if holding.classification == "MATERIAL" %}Material{% elif holding.classification == "DUST" %}Residual{% elif holding.classification == "UNKNOWN" %}Sin valoración{% else %}Saldo del diario{% endif %}</span>
           </div>
-          {% if holding.journal_quantity != None %}<p class="trader-note">Saldo neto · {{ holding.journal_quantity }} {{ holding.asset }}</p>{% endif %}
+          {% if holding.journal_quantity != None %}<p class="trader-note">Saldo neto · {{ holding.journal_quantity|es_ar_decimal }} {{ holding.asset }}</p>{% endif %}
           {% for policy, scope in holding.scopes.items %}
             <div class="trader-scope">
-              <strong>{{ policy }}</strong> · {{ scope.quantity }} {{ holding.asset }}
+              <strong>{{ policy }}</strong> · {{ scope.quantity|es_ar_decimal }} {{ holding.asset }}
               <dl class="trader-numbers">
-                <div><dt>Costo</dt><dd>{% if scope.cost_basis_usdt != None %}{{ scope.cost_basis_usdt }} USDT{% else %}Desconocido{% endif %}</dd></div>
-                <div><dt>Valor</dt><dd>{% if scope.value_usdt != None %}{{ scope.value_usdt }} USDT{% else %}Sin datos{% endif %}</dd></div>
+                <div><dt>Costo</dt><dd>{% if scope.cost_basis_usdt != None %}{{ scope.cost_basis_usdt|es_ar_decimal:2 }} USDT{% else %}Desconocido{% endif %}</dd></div>
+                <div><dt>Valor</dt><dd>{% if scope.value_usdt != None %}{{ scope.value_usdt|es_ar_decimal:2 }} USDT{% else %}Sin datos{% endif %}</dd></div>
                 {% if scope.market_value_minus_cost_usdt != None %}
-                  <div><dt>Valor menos costo</dt><dd>{{ scope.market_value_minus_cost_usdt }} USDT</dd></div>
+                  <div><dt>Valor menos costo</dt><dd>{{ scope.market_value_minus_cost_usdt|es_ar_decimal:2 }} USDT</dd></div>
                 {% endif %}
               </dl>
               {% if policy == "TRADING" and holding.symbol and holding.classification == "MATERIAL" and scope.value_usdt != None and not result and not error %}
@@ -156,7 +157,7 @@
                     <input type="hidden" name="symbol" value="{{ holding.symbol }}">
                     <label for="sell-{{ forloop.parentloop.counter }}">Cantidad de {{ holding.asset }} · TRADING</label>
                     <input id="sell-{{ forloop.parentloop.counter }}" class="form-control" name="base_quantity"
-                           type="number" min="0" max="{{ scope.quantity }}" step="any" inputmode="decimal" required>
+                           type="number" min="0" max="{{ scope.quantity|unlocalize }}" step="any" inputmode="decimal" required>
                     <label class="trader-confirm"><input type="checkbox" name="confirm" value="yes" required> Confirmo solicitar una venta real en Binance.</label>
                     <button class="btn trader-primary" type="submit">Enviar solicitud SELL</button>
                   </form>
@@ -174,9 +175,9 @@
           <summary>Costos por lote</summary>
           <ul>
             {% for lot in portfolio.lots.detail %}
-              <li>{{ lot.remaining_quantity }} {{ lot.asset }} · {{ lot.scope }} ·
-                {% if lot.cost_basis_usdt != None %}{{ lot.cost_basis_usdt }} USDT
-                {% else %}Costo total desconocido · subtotal conocido {{ lot.known_cost_basis_usdt }} USDT{% endif %}</li>
+              <li>{{ lot.remaining_quantity|es_ar_decimal }} {{ lot.asset }} · {{ lot.scope }} ·
+                {% if lot.cost_basis_usdt != None %}{{ lot.cost_basis_usdt|es_ar_decimal:2 }} USDT
+                {% else %}Costo total desconocido · subtotal conocido {{ lot.known_cost_basis_usdt|es_ar_decimal:2 }} USDT{% endif %}</li>
             {% endfor %}
           </ul>
           {% if portfolio.lots.detail_omitted_count %}<p>{{ portfolio.lots.detail_omitted_count }} lotes adicionales.</p>{% endif %}
