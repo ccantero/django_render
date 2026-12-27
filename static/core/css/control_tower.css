@@ -1,0 +1,15 @@
+.control-tower { max-width: 68rem; margin: 1.5rem auto; }
+.control-tower h1 { font-size: 1.85rem; margin-bottom: 1rem; }
+.tower-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.tower-card { border: 1px solid currentColor; border-radius: .4rem; padding: .85rem; }
+.tower-card h2 { font-size: 1.1rem; margin-bottom: .65rem; }
+.tower-card dl { margin: 0; }
+.tower-card dl > div { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; margin-bottom: .3rem; }
+.tower-card dt, .tower-card dd { margin: 0; }
+.tower-card .tower-activity { font-size: .84rem; margin-top: .6rem; }
+.tower-card .tower-activity > div { grid-template-columns: 8rem 1fr; }
+.tower-light { display: inline-block; color: #fff; border-radius: .25rem; padding: .08rem .35rem; margin-right: .45rem; font-size: .75rem; font-weight: 700; }
+.tower-green { background-color: #17643b; }
+.tower-red { background-color: #a82532; }
+.tower-yellow { background-color: #f5cd60; color: #292005; }
+.tower-grey { background-color: #56606a; }

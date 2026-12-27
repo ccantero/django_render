@@ -1,6 +1,6 @@
 ---
 doc_id: project-state
-doc_version: 1.1.65
+doc_version: 1.1.66
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -8,6 +8,13 @@ source_repo: django_render
 ---
 
 # Django Dashboard — Project State
+
+## Control Tower V1
+
+The [staff operational status page](CONTROL_TOWER.md) reads V2 runtime evidence,
+the existing Django control configuration and the canonical Trader Portfolio
+reader. The paired Worker release and scoped journal read access are needed
+for live runtime evidence. Production acceptance remains pending.
 
 ## External Trader
 

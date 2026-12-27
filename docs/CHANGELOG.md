@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.84
+doc_version: 1.1.85
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -8,6 +8,12 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-27 - 4.1.0 Control Tower
+
+Staff can open the automatically refreshed operational status page at
+`/bot/control-tower/`. Capability rows show status reasons, current evidence,
+and available last-cycle or execution timestamps. See the [operator rules](CONTROL_TOWER.md).
 
 ## 4.0.0 - V2 Trader portfolio and mobile trading
 

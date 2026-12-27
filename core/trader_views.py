@@ -275,3 +275,12 @@ def _internal_state(value):
     except ValueError:
         pass
     return None
+
+
+@never_cache
+@staff_or_superuser_required
+@require_GET
+def control_tower(request):
+    from core import control_tower as status
+
+    return render(request, 'control_tower.html', {'capabilities': status.collect()})

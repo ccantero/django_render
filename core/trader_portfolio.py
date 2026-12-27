@@ -43,7 +43,7 @@ def _unavailable(reason, *, stream=None, account=None):
     }
 
 
-def read():
+def read(*, report_busy=False):
     try:
         stream, account = trader.target()
     except DatabaseError:
@@ -70,6 +70,8 @@ def read():
 
     try:
         result = trader.bounded_read_or_write(_ALIAS, _SLOTS, 8, _read, service, stream, account, pin, config, max_age)
+    except trader.JournalBusy:
+        return unavailable("portfolio_reader_busy" if report_busy else "portfolio_database_unavailable")
     except DatabaseError:
         return unavailable("portfolio_database_unavailable")
 

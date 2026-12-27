@@ -296,3 +296,34 @@ def test_disposable_trader_publication_and_recovery(disposable_portfolio, monkey
     assert backpressure.status_code == 429, backpressure.content
     assert backpressure.json()["reason"] == "rate_limit"
     assert agent_post(BUY).json() == buy.json()
+
+
+def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposable_portfolio, monkeypatch):
+    from core import control_tower, trader
+
+    admin, _, service, _, now, admin_url = disposable_portfolio
+    pg = service.psycopg
+    # The Django branch can be deployed against either version of the bot schema.
+    admin.execute("CREATE TABLE v2.operational_status (stream_id uuid, lane text, evidence jsonb)")
+    admin.execute("INSERT INTO v2.operational_status VALUES (%s, 'worker', %s::jsonb)",
+                  (STREAM, json.dumps(dict(version=1, at=now.isoformat()))))
+    password = uuid4().hex
+    admin.execute(pg.sql.SQL("CREATE ROLE tower_test LOGIN PASSWORD {}").format(pg.sql.Literal(password)))
+    admin.execute("GRANT USAGE ON SCHEMA v2 TO tower_test")
+    admin.execute("GRANT SELECT (stream_id, account_ref, next_seq, accounting_rules_version), "
+                  "UPDATE (next_seq) ON v2.streams TO tower_test")
+    admin.execute("GRANT SELECT ON v2.operational_status TO tower_test")
+    for right, columns in [('SELECT', control_tower.READ_COLUMNS), ('INSERT', control_tower.PUBLICATION_COLUMNS)]:
+        admin.execute(pg.sql.SQL("GRANT {} ({}) ON v2.messages TO tower_test").format(
+            pg.sql.SQL(right), pg.sql.SQL(', ').join(map(pg.sql.Identifier, columns))))
+    alias = connections["default"].settings_dict.copy() | dj_database_url.parse(
+        f"postgresql://tower_test:{password}@{admin_url.split('@', 1)[1]}")
+    monkeypatch.setitem(connections.databases, "v2", alias)
+    read = control_tower._read_journal
+    args = ('v2', control_tower._JOURNAL_SLOT, 6, read, STREAM, "fixture", True)
+    assert trader.bounded_read_or_write(*args) == ('ok', True, {'worker': {'version': 1, 'at': now.isoformat()}})
+    admin.execute("REVOKE INSERT (payload) ON v2.messages FROM tower_test")
+    assert trader.bounded_read_or_write(*args)[1] is False
+    admin.execute("DROP TABLE v2.operational_status")
+    assert trader.bounded_read_or_write(*args) == ('ok', False, {})
+    assert admin.execute("SELECT next_seq FROM v2.streams").fetchone() == (2,)

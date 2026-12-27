@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load static tz %}
+{% block extra_head %}
+<meta http-equiv="refresh" content="30">
+<link rel="stylesheet" href="{% static 'core/css/control_tower.css' %}">
+{% endblock %}
+{% block content %}
+<main class="control-tower" lang="en">
+  <h1>Control Tower</h1>
+  <div class="tower-grid">
+    {% for name, row in capabilities.items %}
+    <section class="tower-card">
+      <h2>{{ name }}</h2>
+      <dl class="tower-status">
+        {% if row.enabled %}
+        <div><dt>Enabled</dt><dd><span class="tower-light tower-{{ row.enabled.0 }}">{{ row.enabled.0|upper }}</span>{{ row.enabled.1 }}</dd></div>
+        {% endif %}
+        <div><dt>{% if row.enabled %}Working{% else %}Status{% endif %}</dt><dd><span class="tower-light tower-{{ row.working.0 }}">{{ row.working.0|upper }}</span>{{ row.working.1 }}</dd></div>
+      </dl>
+      {% if row.activity %}
+      <dl class="tower-activity">
+        {% for label, stamp, number in row.activity %}
+        <div><dt>{{ label }}</dt><dd>{% if number %}#{{ number }} · {% endif %}{% if stamp %}<time datetime="{{ stamp|date:'c' }}">{{ stamp|utc|date:"M j, H:i:s" }} UTC</time>{% else %}Unavailable{% endif %}</dd></div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+</main>
+{% endblock %}
