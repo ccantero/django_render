@@ -125,11 +125,11 @@
   .control-tower-page > .container-fluid { padding-top: .125rem; }
   .control-tower-page .app-version { padding-block: .075rem calc(.075rem + env(safe-area-inset-bottom)); }
 
-  .control-tower { --tower-columns: minmax(0, 1fr) 3.8rem 4.9rem .65rem; }
+  .control-tower { --tower-columns: minmax(0, 1fr) 4.25rem 5.5rem .65rem; }
   .tower-title { margin-bottom: .125rem; }
   .tower-title h1 { font-size: 1.45rem; line-height: 1.15; }
 
-  .tower-columns, .tower-summary { column-gap: .25rem; padding-inline: .55rem; }
+  .tower-columns, .tower-summary { column-gap: .2rem; padding-inline: .5rem; }
   .tower-columns { padding-block: .15rem; }
   .tower-summary { padding-block: .125rem; }
   .tower-name-compact { display: inline; }
