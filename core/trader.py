@@ -24,6 +24,10 @@ _PUBLICATION_WINDOW = timedelta(minutes=1)
 _MAX_PUBLICATION_TAIL = 256
 
 
+class JournalBusy(DatabaseError):
+    """A bounded call could not acquire its local slot."""
+
+
 class Conflict(Exception):
     pass
 
@@ -91,7 +95,7 @@ def bounded(call, *args):
 
 def bounded_read_or_write(alias, slots, seconds, call, *args):
     if not slots.acquire(blocking=False):
-        raise DatabaseError("journal busy")
+        raise JournalBusy("journal busy")
     result = Future()
     handle = _JournalSocket()
     deadline = monotonic() + seconds

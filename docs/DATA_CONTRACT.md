@@ -1,9 +1,9 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.68
+doc_version: 1.0.69
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-27
 source_repo: binanceBot
 ---
 
@@ -14,6 +14,12 @@ candidate tier as scanner evidence only. Tier no longer determines monetary
 BUY exposure. Targets below effective minNotional are skipped without a
 full-balance fallback. This is an event-payload change only and requires no
 database schema migration.
+
+### Control Tower
+
+[Control Tower](CONTROL_TOWER.md) reads the bot-owned V2 operational projection
+through the existing journal connection. It uses the stream and account pins
+and requires only SELECT access to the new projection.
 
 ### Position generation lifecycle (Phase 1)
 

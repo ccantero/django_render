@@ -1,9 +1,9 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.41
+doc_version: 1.0.42
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-17
+last_verified_at: 2026-12-27
 source_repo: binanceBot
 ---
 
@@ -16,6 +16,15 @@ planned KPI families before new metrics are added.
 It is a documentation and observability-governance artifact only. It does not
 change runtime behavior, trading rules, database schema, healthcheck payloads,
 or dashboard/shared contracts.
+
+## Control Tower diagnostics
+
+The operational status diagnostic exposes enabled and working evidence, with
+color and reason per capability. Worker and producer activity use UTC
+timestamps and per-invocation cycle counts. Request activity uses journal
+execution timestamps. The producer is the V2 runtime and the staff Django
+page consumes the latest evidence. Missing or stale evidence is unverified.
+These are health observations for operational review. [Control Tower](CONTROL_TOWER.md)
 
 ## V2 mobile evidence
 

@@ -38,18 +38,29 @@ def _credentials(raw, stream, account):
                 or not account.strip() or config["account_ref"] != account
                 or not isinstance(config["stream_id"], str) or UUID(config["stream_id"]) != UUID(stream)
                 or type(config["traders"]) is not dict):
-            return {}
+            return None
         credentials = {}
         for name, digests in config["traders"].items():
             if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name) or not isinstance(digests, list) or not digests:
-                return {}
+                return None
             for digest in digests:
                 if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or digest in credentials:
-                    return {}
+                    return None
                 credentials[digest] = f"agent:{name}"
         return credentials
     except (ValueError, RecursionError):
-        return {}
+        return None
+
+
+def credential_status():
+    """Check whether the same credential configuration used by the API is usable."""
+    raw = settings.TRADER_API_TOKEN_DIGESTS
+    if not raw.strip():
+        return "disabled"
+    credentials = _credentials(raw, settings.V2_STREAM_ID, settings.V2_ACCOUNT_REF)
+    if credentials is None:
+        return "invalid"
+    return "enabled" if credentials else "disabled"
 
 
 @sensitive_variables("authorization", "parts", "token", "candidate", "digest")
@@ -64,9 +75,8 @@ def bearer_trader(request):
     if constant_time_compare(token, settings.BOT_DIAGNOSTICS_API_TOKEN.strip()):
         return None
     candidate = hashlib.sha256(token.encode("ascii")).hexdigest()
-    for digest, trader_id in _credentials(
-        settings.TRADER_API_TOKEN_DIGESTS, settings.V2_STREAM_ID, settings.V2_ACCOUNT_REF,
-    ).items():
+    credentials = _credentials(settings.TRADER_API_TOKEN_DIGESTS, settings.V2_STREAM_ID, settings.V2_ACCOUNT_REF)
+    for digest, trader_id in (credentials or {}).items():
         if constant_time_compare(candidate, digest):
             return trader_id
     return None
