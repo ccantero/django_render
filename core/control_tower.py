@@ -391,7 +391,8 @@ def evaluate(now, worker, producer, desired_global, desired_internal,
     if producer.get('trading') is True:
         enabled = 'green', 'OK'
         exit_working = sell_issue or (venue if venue[0] == 'red' else _turn(sell_cycle, producer, ph, wh, now, trading=True))
-        working = _combined(exit_working, buy_working, reason=exit_working[1])
+        buy_disabled = persisted_paused or (desired_internal and not armed)
+        working = exit_working if buy_disabled else _combined(exit_working, buy_working, reason=exit_working[1])
     else:
         enabled, working = ('yellow', 'Runtime policy unverified'), _combined(
             wh, ph, ('yellow', 'TRADING strategy unverified'), reason='')

@@ -1,6 +1,6 @@
 ---
 doc_id: control-tower
-doc_version: 1.0.0
+doc_version: 1.0.1
 schema_version: unknown
 runtime_min_version: 4.1.0
 last_verified_at: 2026-12-27
@@ -28,7 +28,7 @@ and grey means intentionally disabled. Timestamps are UTC.
 | Internal SELL | The existing producer exit turn is evaluated independently of BUY. No trigger or a verified venue constraint can be green. A missing expected cycle or technical/venue failure is red. Incomplete price or tradeability evidence is yellow. |
 | External BUY and SELL | Valid, bound Trader credentials enable the bearer API. The status checks the approved stream, PostgreSQL column grants and Worker progress with read-only queries. BUY also follows the global gate. An idle ready path is green regardless of when it last received a request. A known publication failure, overdue request, unresolved execution or current venue failure is red. Missing Worker evidence is yellow. This readiness check cannot prove a future order will be accepted or settled. |
 | Trader Portfolio API | Uses the existing restricted canonical portfolio reader and the same credential configuration as the HTTP API. A verified current response is green. Missing, partial, stale or busy reads are yellow. A known configuration, read or verification failure is red. The intentionally disabled reader or credentials are grey. |
-| TRADING strategy | Uses the active V2 producer policy, its TRADING exit-cycle evidence and Internal BUY when enabled. Missing evidence is yellow. An active-side failure is red. A healthy TRADING exit cycle with BUY disabled can be green. |
+| TRADING strategy | Uses TRADING SELL and includes Internal BUY unless its saved setting is OFF or global BUY is PAUSED. Those disable transitions leave acknowledgement visible on the BUY rows. When BUY is enabled, current acknowledgement and a current cycle are required. Missing active-side evidence is yellow. An active-side failure or confirmed shared runtime or Binance failure is red. |
 
 Operational observations are sampled at most every 30 seconds per lane during
 normal operation. Each heartbeat is current for 120 seconds. A running producer
@@ -50,8 +50,11 @@ the current producer's cycle number. A missing value is shown as Unavailable.
 Use the existing V2 journal connection and stream/account pins. After the
 bot's approved deployment applies `0006_operational_status.sql`, the approved
 journal login needs only `SELECT` on `v2.operational_status` for these two
-rows. Keep the existing scope and grants for the Trader publication path.
-The portfolio uses its separate reader role. An earlier bot schema or a
+rows. The guarded bot deployment applies the migration. Its existing pins
+cover the runtime login and migration owner. The approved database owner
+can grant the existing Django journal role that table-level SELECT as part of
+the same rollout. Keep the existing Trader publication grants and the
+separate portfolio reader role. An earlier bot schema or a
 missing monitoring grant leaves runtime observations unavailable.
 
 The page issues no Binance requests or trade submissions. During idle periods

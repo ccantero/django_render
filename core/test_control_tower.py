@@ -154,3 +154,75 @@ def test_execution_only_updates_working_when_it_matches_the_current_cycle(sample
     assert control_tower.evaluate(**sample)['Internal BUY']['working'] == ('green', 'Evaluation published a request')
     entry.update(success=sample['now'].isoformat(), success_operation='current')
     assert control_tower.evaluate(**sample)['Internal BUY']['working'] == ('green', 'BUY Executed')
+
+
+@pytest.mark.parametrize('gate', ['internal', 'global'])
+def test_trading_sell_remains_healthy_while_buy_disable_is_acknowledged(sample, gate):
+    now = sample['now']
+    if gate == 'internal':
+        sample['desired_internal'] = ('OFF:new:', now)
+    else:
+        sample['desired_global'] = dict(state='PAUSE', version=124)
+
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['enabled'][0] == 'grey'
+    assert rows['Internal BUY']['working'][0] == 'yellow'
+    assert rows['TRADING strategy']['working'] == ('green', 'No Exit Triggered')
+
+    if gate == 'internal':
+        sample['producer']['internal'] = 'OFF:new:'
+    else:
+        sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['working'][0] == 'grey'
+    assert rows['TRADING strategy']['working'] == ('green', 'No Exit Triggered')
+
+
+def test_trading_buy_resume_requires_current_acknowledgement_and_cycle(sample):
+    now = sample['now']
+    sample['desired_global'] = dict(state='RUN', version=125)
+    sample['worker']['control'] = dict(state='PAUSE', version=124, observed_at=now.isoformat())
+    sample['desired_internal'] = ('ON:new:', now)
+    sample['producer']['internal'] = 'OFF:old:'
+    sample['producer']['cycles']['BUY']['at'] = (now - timedelta(seconds=10)).isoformat()
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'][0] == 'yellow'
+
+    sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'][0] == 'yellow'
+    sample['producer']['internal'] = 'ON:new:'
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('yellow', 'Awaiting evaluation cycle')
+
+    sample['producer']['cycles']['BUY'].update(at=now.isoformat(), outcome='EXECUTION_ERROR')
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('red', 'Execution Error')
+
+
+@pytest.mark.parametrize('buy_gate', ['on', 'off', 'paused'])
+@pytest.mark.parametrize(('failure', 'reason'), [
+    ('exit', 'Execution Error'),
+    ('worker', 'Worker failed'),
+    ('venue', 'Signed Spot account check failed'),
+])
+def test_trading_keeps_exit_and_shared_failures_visible(sample, buy_gate, failure, reason):
+    if buy_gate == 'off':
+        sample['desired_internal'] = ('OFF:new:', sample['now'])
+    elif buy_gate == 'paused':
+        sample['desired_global'] = dict(state='PAUSE', version=124)
+    if failure == 'exit':
+        sample['producer']['cycles']['SELL']['trading'] = 'EXECUTION_ERROR'
+    elif failure == 'worker':
+        sample['worker']['state'] = 'failed'
+    else:
+        sample['worker']['account']['state'] = 'failed'
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('red', reason)
+
+
+@pytest.mark.parametrize('side', ['BUY', 'SELL'])
+def test_trading_with_an_active_side_unverified_is_yellow(sample, side):
+    if side == 'SELL':
+        sample['desired_internal'] = ('OFF:new:', sample['now'])
+        sample['producer']['cycles']['SELL']['trading'] = 'INCOMPLETE'
+    else:
+        sample['producer']['cycles']['BUY']['outcome'] = 'INCOMPLETE'
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == (
+        'yellow', 'Evaluation evidence incomplete',
+    )
