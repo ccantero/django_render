@@ -23,11 +23,23 @@
     {% for name, row in capabilities.items %}
     <details class="tower-row" id="{{ name|slugify }}">
       <summary class="tower-summary">
-        <span class="tower-name">{{ name }}</span>
+        <span class="tower-name">
+          <span class="tower-name-full">{{ name }}</span>
+          <span class="tower-name-compact" aria-hidden="true">
+            {% if name == "Binance Bot V2 runtime" %}Binance Bot V2
+            {% elif name == "PostgreSQL connectivity" %}PostgreSQL
+            {% elif name == "Binance API connectivity" %}Binance API
+            {% elif name == "Inventory reconciliation" %}Inventory check
+            {% else %}{{ name }}{% endif %}
+          </span>
+        </span>
         {% include "includes/tower_light.html" with state=row.enabled dimension="Enabled" only %}
         {% include "includes/tower_light.html" with state=row.working dimension="Working" only %}
         <span class="tower-chevron" aria-hidden="true"></span>
-        <span class="tower-reason">{{ row.working.1 }}</span>
+        <span class="tower-reason">
+          {% if row.working.1 == "Current Binance and journal comparison unavailable" %}Inventory comparison unavailable
+          {% else %}{{ row.working.1 }}{% endif %}
+        </span>
       </summary>
       <dl class="tower-evidence">
         {% if row.enabled %}
