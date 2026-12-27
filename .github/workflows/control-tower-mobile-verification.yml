@@ -1,0 +1,71 @@
+name: Control Tower mobile verification
+
+on:
+  push:
+    branches: [codex/verify-control-tower-43]
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install test tools
+        env:
+          TOWER_ENGINE: ${{ matrix.engine }}
+        run: |
+          python -m pip install -q -r requirements-dev.txt
+          npm install --prefix "$RUNNER_TEMP/tower-browser" --no-package-lock playwright
+          "$RUNNER_TEMP/tower-browser/node_modules/.bin/playwright" install --with-deps "$TOWER_ENGINE"
+      - name: Run focused regression tests
+        if: matrix.engine == 'chromium'
+        env:
+          DJANGO_SKIP_ENV_FILE: "1"
+        run: |
+          python -m pytest -q core/test_control_tower.py tests/test_operator_staff_access.py
+          node --test tests/control_tower_frontend.test.cjs
+      - name: Render and check the mobile page
+        env:
+          TOWER_ENGINE: ${{ matrix.engine }}
+        run: |
+          curl -fsSL --retry 3 https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css -o "$RUNNER_TEMP/bootstrap.min.css"
+          export PYTHONPATH="$PWD"
+          python .github/control-tower-check/server.py > "$RUNNER_TEMP/tower-server.log" 2>&1 &
+          tower_server_pid=$!
+          trap 'kill "$tower_server_pid" 2>/dev/null || true; tail -n 80 "$RUNNER_TEMP/tower-server.log"' EXIT
+          curl -fSs --retry 10 --retry-all-errors --retry-delay 2 http://127.0.0.1:7310/login/ > /dev/null
+          NODE_PATH="$RUNNER_TEMP/tower-browser/node_modules" node .github/control-tower-check/mobile.cjs
+      - name: Attach screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-tower-mobile-${{ matrix.engine }}
+          path: tower-screenshots/*.png
+          if-no-files-found: ignore
+      - name: Encode WebKit screenshot evidence
+        if: success() && matrix.engine == 'webkit'
+        run: |
+          python - <<'PY'
+          from base64 import b64encode
+          from pathlib import Path
+          from textwrap import wrap
+          for path in sorted(Path("tower-screenshots").glob("*.png")):
+              data = b64encode(path.read_bytes()).decode("ascii")
+              for position, chunk in enumerate(wrap(data, 1600)):
+                  print(f"TOWERPNG {path.stem} {position} {chunk}")
+          PY
