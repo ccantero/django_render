@@ -8,7 +8,7 @@ const tower = "/bot/control-tower/";
 
 (async () => {
   const engine = process.env.TOWER_ENGINE;
-  const browser = await playwright[engine].launch();
+  const browser = await playwright[engine].launch(engine === "chromium" ? { channel: "chrome" } : {});
   const context = await browser.newContext({
     ...playwright.devices["iPhone 13"],
     viewport: { width: 390, height: 667 },
@@ -44,9 +44,22 @@ const tower = "/bot/control-tower/";
         return { top, bottom, height };
       }),
       background: getComputedStyle(document.body).backgroundColor,
+      layout: [...document.querySelectorAll("#navbar, .tower-title, .tower-list, .tower-columns, .tower-summary, .app-version")].map(el => ({
+        class: el.className,
+        box: [el.getBoundingClientRect().top, el.getBoundingClientRect().width, el.getBoundingClientRect().height],
+        tracks: getComputedStyle(el).gridTemplateRows,
+        cols: getComputedStyle(el).gridTemplateColumns,
+        font: getComputedStyle(el).fontSize,
+      })),
+      parts: [...document.querySelector(".tower-summary").children].map(el => ({
+        class: el.className,
+        text: el.textContent.trim().replace(/\s+/g, " "),
+        box: [el.getBoundingClientRect().top, el.getBoundingClientRect().width, el.getBoundingClientRect().height],
+      })),
     }));
     const last = metrics.rows.at(-1);
     console.log(engine, scheme, width, height, "row end", last?.bottom, "scroll height", metrics.scrollHeight);
+    if (metrics.scrollHeight !== height) console.log(JSON.stringify({ layout: metrics.layout, parts: metrics.parts }));
     assert.equal(metrics.width, width);
     assert.equal(metrics.height, height);
     assert.equal(metrics.scrollHeight, height);
@@ -71,8 +84,8 @@ const tower = "/bot/control-tower/";
     const buy = page.locator("#internal-buy summary");
     const sell = page.locator("#external-sell summary");
     const evidence = page.locator("#internal-buy .tower-evidence");
-    await collapsed("dark", 390, 667);
     await screenshot("control-tower-dark");
+    await collapsed("dark", 390, 667);
     await collapsed("light", 390, 667);
     await screenshot("control-tower-light");
     await page.emulateMedia({ colorScheme: "dark" });
