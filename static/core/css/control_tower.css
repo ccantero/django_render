@@ -64,6 +64,7 @@
 .tower-row:last-child:not([open]) .tower-summary { border-radius: 0 0 .7rem .7rem; }
 
 .tower-name { font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; }
+.tower-name-compact { display: none; }
 .tower-reason { grid-column: 1 / 4; color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
 
 .tower-status { font-size: .75rem; font-weight: 600; }
@@ -119,6 +120,7 @@
 
 @media (max-width: 480px) and (max-height: 720px) {
   .control-tower-page #navbar { padding-block: 0; }
+  .control-tower-page #navbar .navbar-brand { white-space: normal; overflow-wrap: anywhere; }
   .control-tower-page #navbar .navbar-toggler { min-height: 2.75rem; }
   .control-tower-page > .container-fluid { padding-top: .125rem; }
   .control-tower-page .app-version { padding-block: .075rem calc(.075rem + env(safe-area-inset-bottom)); }
@@ -129,6 +131,16 @@
 
   .tower-columns, .tower-summary { column-gap: .25rem; padding-inline: .55rem; }
   .tower-columns { padding-block: .15rem; }
+  .tower-summary { padding-block: .125rem; }
+  .tower-name-compact { display: inline; }
+  .tower-name-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .tower-reason { grid-column: 1 / -1; }
   .tower-chevron { grid-row: 1; }
 }
