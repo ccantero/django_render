@@ -83,7 +83,9 @@ def test_view_staff_get_refresh_and_no_cache(client, django_user_model, monkeypa
     response = client.get(route)
     assert response.status_code == 200
     assert 'no-store' in response.headers['Cache-Control']
-    assert b'http-equiv="refresh" content="30"' in response.content
+    assert b'data-refresh-seconds="30"' in response.content
+    assert b'/static/core/js/control_tower.js' in response.content
+    assert b'http-equiv="refresh"' not in response.content
     assert b'Full Slots' in response.content and b'Trader Portfolio API' in response.content
     assert client.post(route).status_code == 405
 

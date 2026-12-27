@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% load static tz %}
 {% block extra_head %}
-<meta http-equiv="refresh" content="30">
 <link rel="stylesheet" href="{% static 'core/css/control_tower.css' %}">
+<script defer src="{% static 'core/js/control_tower.js' %}"></script>
 {% endblock %}
+{% block body_class %}control-tower-page{% endblock %}
 {% block content %}
-<main class="control-tower" lang="en">
+<main class="control-tower" lang="en" data-refresh-seconds="30">
   <header class="tower-title">
     <div>
       <h1>Control Tower</h1>
-      <p>Refreshes every 30 s</p>
+      <p class="tower-refresh-status" role="status"><noscript>Reload for fresh evidence</noscript></p>
     </div>
     <a class="tower-back" href="{% url 'trader_buy' %}">← Trading</a>
   </header>
