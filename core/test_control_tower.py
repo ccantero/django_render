@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import control_tower
+from core import control_tower, trader_views
 
 
 def evidence(now, **values):
@@ -83,9 +83,50 @@ def test_view_staff_get_refresh_and_no_cache(client, django_user_model, monkeypa
     response = client.get(route)
     assert response.status_code == 200
     assert 'no-store' in response.headers['Cache-Control']
-    assert b'http-equiv="refresh"' in response.content
+    assert b'data-refresh-seconds="30"' in response.content
+    assert b'/static/core/js/control_tower.js' in response.content
+    assert b'http-equiv="refresh"' not in response.content
     assert b'Full Slots' in response.content and b'Trader Portfolio API' in response.content
     assert client.post(route).status_code == 405
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('role', ['is_staff', 'is_superuser'])
+def test_trading_pwa_links_to_control_tower_and_back(client, django_user_model, monkeypatch, sample, role, settings):
+    monkeypatch.setattr(trader_views.trader_portfolio, 'read', lambda: {})
+    settings.V2_STREAM_ID = '00000000-0000-0000-0000-000000000001'
+    settings.V2_ACCOUNT_REF = 'fixture'
+    monkeypatch.setattr(trader_views.trader, 'bounded', lambda *args: None)
+    monkeypatch.setattr(control_tower, 'collect', lambda: control_tower.evaluate(**sample))
+    user = django_user_model.objects.create_user('operator', **{role: True})
+    client.force_login(user)
+    trading = reverse('trader_buy')
+    tower = reverse('control_tower')
+
+    trading_page = client.get(trading)
+    assert trading_page.status_code == 200
+    assert f'href="{tower}" lang="en">Control Tower</a>'.encode() in trading_page.content
+
+    tower_page = client.get(tower)
+    assert tower_page.status_code == 200
+    assert f'href="{trading}"'.encode() in tower_page.content
+
+
+@pytest.mark.django_db
+def test_tower_rows_disclose_status_and_existing_execution_evidence(client, django_user_model, monkeypatch, sample):
+    now = sample['now']
+    sample['worker']['requests']['internal_buy'] = {'success': now.isoformat()}
+    sample['desired_internal'] = ('OFF:test:', now)
+    monkeypatch.setattr(control_tower, 'collect', lambda: control_tower.evaluate(**sample))
+    client.force_login(django_user_model.objects.create_user('staff', is_staff=True))
+
+    page = client.get(reverse('control_tower')).content.decode()
+    assert page.count('<details ') == len(control_tower.evaluate(**sample)) == 12
+    buy_row = page.split('id="internal-buy">', 1)[1].split('</details>', 1)[0]
+    summary, evidence = buy_row.split('</summary>', 1)
+    assert 'Enabled' in summary and 'Working' in summary
+    assert 'Last cycle' in evidence and 'Last BUY' in evidence
+    assert f'{now:%H:%M:%S} UTC' in evidence
 
 
 def test_control_acknowledgement_and_pause_leave_sell_ready(sample):

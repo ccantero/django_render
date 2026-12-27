@@ -30,7 +30,8 @@
   gap: .75rem;
 }
 
-.trader-header { margin-bottom: 1rem; }
+.trader-header { flex-wrap: wrap; margin-bottom: 1rem; }
+.trader-header-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .trader h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); margin: .2rem 0 0; }
 .trader h2 { font-size: 1.2rem; margin: .1rem 0 .55rem; }
 .trader h3 { font-size: 1.05rem; margin: 0; }

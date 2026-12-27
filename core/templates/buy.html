@@ -10,7 +10,10 @@
       <a class="trader-back" href="{% url 'dashboard' %}">← Panel</a>
       <h1>Portafolio V2</h1>
     </div>
-    <a class="btn trader-button" href="{% url 'trader_buy' %}">Actualizar</a>
+    <div class="trader-header-actions">
+      <a class="btn trader-button" href="{% url 'control_tower' %}" lang="en">Control Tower</a>
+      <a class="btn trader-button" href="{% url 'trader_buy' %}">Actualizar</a>
+    </div>
   </header>
 
   {% if portfolio %}
