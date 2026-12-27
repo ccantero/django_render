@@ -1,0 +1,16 @@
+<span class="tower-status{% if state %} tower-{{ state.0 }}{% endif %}">
+  <span class="sr-only">{{ dimension }}:</span>
+  {% if not state %}
+    <span aria-hidden="true">—</span><span class="sr-only">Not applicable</span>
+  {% elif dimension == 'Enabled' %}
+    {% if state.0 == 'green' %}On
+    {% elif state.0 == 'grey' %}Off
+    {% elif state.0 == 'red' %}Invalid
+    {% else %}Unknown{% endif %}
+  {% else %}
+    {% if state.0 == 'green' %}Healthy
+    {% elif state.0 == 'grey' %}Disabled
+    {% elif state.0 == 'red' %}Failed
+    {% else %}Unverified{% endif %}
+  {% endif %}
+</span>

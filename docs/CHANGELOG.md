@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.87
+doc_version: 1.1.88
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -8,6 +8,15 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-27 - 4.2.0 Mobile Control Tower
+
+The Trading PWA links directly to Control Tower in the same staff session.
+The status page shows all 12 existing capabilities in a compact list with
+separate Enabled and Working labels where applicable. Expand a row to see the
+existing diagnostic evidence and available execution timestamps. The page
+refreshes every 30 seconds and follows the system color scheme. See the
+[operator guide](CONTROL_TOWER.md).
 
 ## 2026-12-27 - 4.1.0 Control Tower
 

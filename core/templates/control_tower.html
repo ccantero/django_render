@@ -6,25 +6,43 @@
 {% endblock %}
 {% block content %}
 <main class="control-tower" lang="en">
-  <h1>Control Tower</h1>
-  <div class="tower-grid">
+  <header class="tower-title">
+    <div>
+      <h1>Control Tower</h1>
+      <p>Refreshes every 30 s</p>
+    </div>
+    <a class="tower-back" href="{% url 'trader_buy' %}">← Trading</a>
+  </header>
+  <div class="tower-list">
+    <div class="tower-columns" aria-hidden="true">
+      <span>Capability</span>
+      <span>Enabled</span>
+      <span>Working</span>
+    </div>
     {% for name, row in capabilities.items %}
-    <section class="tower-card">
-      <h2>{{ name }}</h2>
-      <dl class="tower-status">
+    <details class="tower-row" id="{{ name|slugify }}">
+      <summary class="tower-summary">
+        <span class="tower-name">{{ name }}</span>
+        {% include "includes/tower_light.html" with state=row.enabled dimension="Enabled" only %}
+        {% include "includes/tower_light.html" with state=row.working dimension="Working" only %}
+        <span class="tower-chevron" aria-hidden="true"></span>
+        <span class="tower-reason">{{ row.working.1 }}</span>
+      </summary>
+      <dl class="tower-evidence">
         {% if row.enabled %}
-        <div><dt>Enabled</dt><dd><span class="tower-light tower-{{ row.enabled.0 }}">{{ row.enabled.0|upper }}</span>{{ row.enabled.1 }}</dd></div>
+        <div><dt>Enabled evidence</dt><dd>{{ row.enabled.1 }}</dd></div>
         {% endif %}
-        <div><dt>{% if row.enabled %}Working{% else %}Status{% endif %}</dt><dd><span class="tower-light tower-{{ row.working.0 }}">{{ row.working.0|upper }}</span>{{ row.working.1 }}</dd></div>
-      </dl>
-      {% if row.activity %}
-      <dl class="tower-activity">
+        <div><dt>Working evidence</dt><dd>{{ row.working.1 }}</dd></div>
         {% for label, stamp, number in row.activity %}
-        <div><dt>{{ label }}</dt><dd>{% if number %}#{{ number }} · {% endif %}{% if stamp %}<time datetime="{{ stamp|date:'c' }}">{{ stamp|utc|date:"M j, H:i:s" }} UTC</time>{% else %}Unavailable{% endif %}</dd></div>
+        <div>
+          <dt>{{ label }}</dt>
+          <dd>
+            {% if number %}#{{ number }} · {% endif %}{% if stamp %}<time datetime="{{ stamp|utc|date:'c' }}">{{ stamp|utc|date:"M j, H:i:s" }} UTC</time>{% else %}Unavailable{% endif %}
+          </dd>
+        </div>
         {% endfor %}
       </dl>
-      {% endif %}
-    </section>
+    </details>
     {% endfor %}
   </div>
 </main>

@@ -1,20 +1,26 @@
 ---
 doc_id: control-tower
-doc_version: 1.0.2
+doc_version: 1.1.0
 schema_version: unknown
-runtime_min_version: 4.1.0
+runtime_min_version: 4.2.0
 last_verified_at: 2026-12-27
 source_repo: django_render
 ---
 
 # Control Tower V1
 
-Open **Control Tower** from the navigation while signed in as staff or superuser.
-The read-only page at `/bot/control-tower/` refreshes every 30 seconds while open.
-**Enabled** reports the configuration or policy. **Working** reports the
-current operational evidence. Green means a check passed, red means a check
-confirmed a failure, yellow means evidence is missing, stale, or incomplete,
-and grey means intentionally disabled. Timestamps are UTC.
+Open **Control Tower** from **Portafolio y operaciones V2** or the site menu
+while signed in as staff or superuser. Use **Trading** to return to the
+portfolio and operations page. The read-only page at `/bot/control-tower/`
+refreshes every 30 seconds while open and follows the system color scheme.
+
+The compact list has one row for each of the 12 capabilities. **Enabled**
+reports configuration or policy where applicable. **Working** reports current
+operational evidence. Each light has a text label. Green means a check passed,
+red means a check confirmed a failure, yellow means evidence is missing,
+stale, or incomplete, and grey means intentionally disabled. Tap a row to see
+its evidence, including the last successful execution when available.
+Timestamps are UTC.
 
 | Capability | Evidence and interpretation |
 | --- | --- |
