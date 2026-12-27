@@ -182,13 +182,16 @@ def _latest(samples, key):
     return max(observations, key=lambda item: _stamp(item['at']), default={})
 
 
-def _request_issue(entry, now, fresh_worker):
+def _request_issue(entry, now, fresh_worker, *, execution_only=False):
     if not fresh_worker:
         return None
-    if entry.get('issue') == 'unresolved':
-        return 'red', 'Execution Error'
-    if any(stamp and now - stamp > timedelta(seconds=HEARTBEAT)
-           for stamp in (_stamp(entry.get('expires')), _stamp(entry.get('submitting')))):
+    submitting = _stamp(entry.get('submitting'))
+    if entry.get('issue') == 'unresolved' or (submitting and now - submitting > timedelta(seconds=HEARTBEAT)):
+        return 'red', 'Unresolved Execution'
+    if execution_only:
+        return None
+    expires = _stamp(entry.get('expires'))
+    if expires and now - expires > timedelta(seconds=HEARTBEAT):
         return 'red', 'Request overdue'
     if entry.get('terminal_error') is True and _fresh(entry.get('at'), now, HEARTBEAT):
         return 'red', 'Execution Error'
@@ -321,27 +324,31 @@ def evaluate(now, worker, producer, desired_global, desired_internal,
     }
     requests = _object(worker.get('requests'))
     cycles = _object(producer.get('cycles'))
-    changed = desired_internal[1] if desired_internal else None
     armed = desired_internal and desired_internal[0].startswith('ON:')
+    internal_off = desired_internal and not armed
+    buy_disabled = persisted_paused or internal_off
     internal_ack = ph[0] == 'green' and desired_internal and producer.get('internal') == desired_internal[0]
     buy_cycle, sell_cycle = _object(cycles.get('BUY')), _object(cycles.get('SELL'))
     buy, sell = _object(requests.get('internal_buy')), _object(requests.get('internal_sell'))
-    buy_issue, sell_issue = _request_issue(buy, now, live_worker), _request_issue(sell, now, live_worker)
+    buy_issue = _request_issue(buy, now, live_worker, execution_only=buy_disabled)
+    sell_issue = _request_issue(sell, now, live_worker)
 
     buy_enabled = (('green', 'OK') if armed else ('grey', 'Disabled')) if desired_internal else (
         'yellow', 'Internal BUY setting unavailable')
     paused_ack = persisted_paused and global_ack
-    if armed and persisted_paused:
+    if persisted_paused and not internal_off:
         buy_enabled = 'grey', 'Global BUY paused'
-    if paused_ack or (desired_internal and not armed and internal_ack):
-        buy_working = 'grey', 'Global BUY paused' if paused_ack else 'Disabled'
-    elif buy_issue:
+    if buy_issue:
         buy_working = buy_issue
+    elif paused_ack or (internal_off and internal_ack):
+        buy_working = 'grey', 'Global BUY paused' if paused_ack else 'Disabled'
     elif not (internal_ack and global_ack and armed):
         buy_working = _combined(wh, ph, global_working, ('yellow', 'Internal BUY state unverified'), reason='')
     elif venue[0] == 'red':
         buy_working = venue
     else:
+        global_changed = EPOCH + timedelta(microseconds=desired_global['version'])
+        changed = max(desired_internal[1], global_changed)
         buy_working = _turn(buy_cycle, producer, ph, wh, now, changed=changed)
     sell_working = sell_issue or (venue if venue[0] == 'red' else _turn(sell_cycle, producer, ph, wh, now))
     for name, side, cycle, entry, enabled, status in (
@@ -358,19 +365,23 @@ def evaluate(now, worker, producer, desired_global, desired_internal,
 
     for side in ('BUY', 'SELL'):
         entry = _object(requests.get('external_' + side.lower()))
+        buy_paused = side == 'BUY' and persisted_paused
+        issue = _request_issue(entry, now, live_worker, execution_only=credentials == 'disabled' or buy_paused)
         if credentials == 'disabled':
-            enabled = working = 'grey', 'Trader credentials disabled'
+            enabled = 'grey', 'Trader credentials disabled'
+            working = issue or enabled
         elif credentials == 'invalid':
             enabled = working = 'red', 'Trader credential configuration invalid'
-        elif side == 'BUY' and persisted_paused:
-            enabled, working = ('grey', 'Global BUY paused'), global_working if not global_ack else ('grey', 'Global BUY paused')
+        elif buy_paused:
+            enabled = 'grey', 'Global BUY paused'
+            working = issue or (enabled if global_ack else global_working)
         else:
             enabled = 'green', 'OK'
             if not publisher_ready and (publisher_ready is False or journal_health == 'failed'):
                 working = 'red', 'Trader journal publication unavailable'
             elif not publisher_ready:
                 working = 'yellow', 'Trader publication readiness unverified'
-            elif issue := _request_issue(entry, now, live_worker):
+            elif issue:
                 working = issue
             elif wh[0] != 'green':
                 working = wh
@@ -391,7 +402,6 @@ def evaluate(now, worker, producer, desired_global, desired_internal,
     if producer.get('trading') is True:
         enabled = 'green', 'OK'
         exit_working = sell_issue or (venue if venue[0] == 'red' else _turn(sell_cycle, producer, ph, wh, now, trading=True))
-        buy_disabled = persisted_paused or (desired_internal and not armed)
         working = exit_working if buy_disabled else _combined(exit_working, buy_working, reason=exit_working[1])
     else:
         enabled, working = ('yellow', 'Runtime policy unverified'), _combined(

@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.86
+doc_version: 1.1.87
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-28
@@ -13,7 +13,7 @@ source_repo: django_render
 
 Staff can open the automatically refreshed operational status page at
 `/bot/control-tower/`. Capability rows show status reasons, current evidence,
-and available last-cycle or execution timestamps. TRADING aggregates the active sides and keeps BUY acknowledgement visible during an OFF or PAUSE transition. See the [operator rules](CONTROL_TOWER.md).
+and available last-cycle or execution timestamps. TRADING aggregates the active sides and keeps BUY acknowledgement visible during an OFF or PAUSE transition. Resuming global BUY requires a new cycle. Unresolved executions stay visible when admission is disabled. See the [operator rules](CONTROL_TOWER.md).
 
 ## 4.0.0 - V2 Trader portfolio and mobile trading
 

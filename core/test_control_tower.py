@@ -67,7 +67,7 @@ def test_idle_external_request_health_and_missing_worker_evidence(sample):
 
 def test_unresolved_execution_overrides_healthy_buy_cycle(sample):
     sample['worker']['requests']['internal_buy'] = {'issue': 'unresolved'}
-    assert control_tower.evaluate(**sample)['Internal BUY']['working'] == ('red', 'Execution Error')
+    assert control_tower.evaluate(**sample)['Internal BUY']['working'] == ('red', 'Unresolved Execution')
 
 
 @pytest.mark.django_db
@@ -226,3 +226,71 @@ def test_trading_with_an_active_side_unverified_is_yellow(sample, side):
     assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == (
         'yellow', 'Evaluation evidence incomplete',
     )
+
+
+def test_global_buy_resume_requires_a_new_cycle_with_internal_buy_continuously_on(sample):
+    now = sample['now']
+    resumed = now - timedelta(seconds=5)
+    version = (resumed - control_tower.EPOCH) // timedelta(microseconds=1)
+    sample['desired_global'] = dict(state='RUN', version=version)
+    sample['worker']['control'] = dict(state='PAUSE', version=version - 1, observed_at=now.isoformat())
+    cycle = sample['producer']['cycles']['BUY']
+    cycle['at'] = (resumed - timedelta(seconds=25)).isoformat()
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['working'][0] == 'yellow'
+
+    sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['working'] == ('yellow', 'Awaiting evaluation cycle')
+    assert rows['TRADING strategy']['working'] == ('yellow', 'Awaiting evaluation cycle')
+
+    cycle['at'] = now.isoformat()
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['working'] == ('green', 'Full Slots')
+    assert rows['TRADING strategy']['working'][0] == 'green'
+
+    cycle['outcome'] = 'EXECUTION_ERROR'
+    rows = control_tower.evaluate(**sample)
+    assert rows['Internal BUY']['working'] == ('red', 'Execution Error')
+    assert rows['TRADING strategy']['working'][0] == 'red'
+
+
+@pytest.mark.parametrize(('gate', 'lane', 'expected_row'), [
+    ('internal', 'internal_buy', 'Internal BUY'),
+    ('global', 'internal_buy', 'Internal BUY'),
+    ('global', 'external_buy', 'External BUY'),
+    ('credentials', 'external_buy', 'External BUY'),
+    ('credentials', 'external_sell', 'External SELL'),
+])
+@pytest.mark.parametrize('execution', ['unknown', 'overdue submission'])
+def test_disabled_admission_keeps_existing_unresolved_execution_visible(
+    sample, gate, lane, expected_row, execution,
+):
+    now = sample['now']
+    if gate == 'internal':
+        sample['desired_internal'] = ('OFF:new:', now)
+        sample['producer']['internal'] = 'OFF:new:'
+    elif gate == 'global':
+        sample['desired_global'] = dict(state='PAUSE', version=124)
+        sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
+    else:
+        sample['credentials'] = 'disabled'
+    entry = {'issue': 'unresolved'} if execution == 'unknown' else {
+        'submitting': (now - timedelta(minutes=5)).isoformat(),
+    }
+    sample['worker']['requests'][lane] = entry
+
+    rows = control_tower.evaluate(**sample)
+    assert rows[expected_row]['enabled'][0] == 'grey'
+    assert rows[expected_row]['working'] == ('red', 'Unresolved Execution')
+    assert rows['TRADING strategy']['working'] == ('green', 'No Exit Triggered')
+
+    sample['worker']['requests'][lane] = {
+        'at': now.isoformat(),
+        'success': now.isoformat(),
+        'expires': (now - timedelta(minutes=5)).isoformat(),  # An ordinary pending request.
+    }
+    rows = control_tower.evaluate(**sample)
+    assert rows[expected_row]['enabled'][0] == 'grey'
+    assert rows[expected_row]['working'][0] == 'grey'
+    assert rows['TRADING strategy']['working'] == ('green', 'No Exit Triggered')
