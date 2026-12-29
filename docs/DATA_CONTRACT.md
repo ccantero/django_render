@@ -1,9 +1,9 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.69
+doc_version: 1.0.70
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-27
+last_verified_at: 2026-12-29
 source_repo: binanceBot
 ---
 
@@ -20,6 +20,9 @@ database schema migration.
 [Control Tower](CONTROL_TOWER.md) reads the bot-owned V2 operational projection
 through the existing journal connection. It uses the stream and account pins
 and requires only SELECT access to the new projection.
+The [V2 evidence contract](https://github.com/ccantero/binancebot/blob/main/docs/v2/DATA_CONTRACT.md#control-tower-operational-evidence-v1)
+defines idle signed Spot observations, live inventory comparisons and
+per-scope SELL outcomes. Inconclusive inventory samples remain unverified.
 
 ### Position generation lifecycle (Phase 1)
 

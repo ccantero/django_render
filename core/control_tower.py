@@ -219,7 +219,7 @@ def _turn(cycle, producer, health, worker_health, now, *, changed=None, trading=
     if at is None:
         return 'yellow', 'Awaiting evaluation cycle'
     outcome = cycle.get('trading' if trading else 'outcome')
-    if outcome == 'EXECUTION_ERROR':
+    if outcome == 'EXECUTION_ERROR' or cycle.get('outcome') == 'EXECUTION_ERROR':
         return 'red', 'Execution Error'
     if isinstance(outcome, str) and outcome in TURN_REASONS:
         return 'green', TURN_REASONS[outcome]
@@ -232,11 +232,23 @@ def _portfolio(result, credentials):
     if credentials == 'invalid':
         return ('red', 'Trader credential configuration invalid'), ('red', 'API authorization unavailable')
     reason = result.get('reason')
+    if not isinstance(reason, str):
+        reason = None
     if reason == 'portfolio_disabled':
         return ('grey', 'Portfolio reader disabled'), ('grey', 'Disabled')
     enabled = 'green', 'OK'
-    if result.get('status') == 'AVAILABLE':
+    status = result.get('status')
+    if status == 'AVAILABLE':
         return enabled, ('green', 'Verified current portfolio response')
+    if status == 'DEGRADED':
+        operational = _object(result.get('operational'))
+        if operational.get('status') == 'PARTIAL':
+            valuation = _object(operational.get('snapshot')).get('valuation_status')
+            if valuation == 'PARTIAL':
+                return enabled, ('green', 'API available. Valuation partial')
+            if valuation == 'UNAVAILABLE':
+                return enabled, ('green', 'API available. Valuation unavailable')
+        return enabled, ('green', 'API available. Portfolio data partial or stale')
     if reason == 'portfolio_reader_busy':
         return enabled, ('yellow', 'Portfolio reader busy')
     failure = {
@@ -246,9 +258,21 @@ def _portfolio(result, credentials):
         'portfolio_target_unconfigured': 'Portfolio target unconfigured',
         'publication_unverified': 'Portfolio publication did not verify',
     }
-    if isinstance(reason, str) and reason in failure:
+    if reason in failure:
         return enabled, ('red', failure[reason])
-    return enabled, ('yellow', 'Portfolio evidence missing, partial or stale')
+    unavailable = {
+        'no_snapshot': 'Portfolio publication missing',
+        'accounting_observation_expired': 'Portfolio accounting evidence stale',
+        'verified_current_publication_required': 'Current portfolio data unavailable',
+    }
+    return enabled, ('yellow', unavailable.get(reason, 'Portfolio availability unverified'))
+
+
+def _limiting_side(name, status, shared):
+    color, reason = status
+    if color in ('red', 'yellow') and status not in shared:
+        return color, f'{name}: {reason}'
+    return status
 
 
 def evaluate(now, worker, producer, desired_global, desired_internal,
@@ -402,7 +426,10 @@ def evaluate(now, worker, producer, desired_global, desired_internal,
     if producer.get('trading') is True:
         enabled = 'green', 'OK'
         exit_working = sell_issue or (venue if venue[0] == 'red' else _turn(sell_cycle, producer, ph, wh, now, trading=True))
-        working = exit_working if buy_disabled else _combined(exit_working, buy_working, reason=exit_working[1])
+        shared = wh, ph, venue
+        exit_working = _limiting_side('TRADING SELL', exit_working, shared)
+        working = exit_working if buy_disabled else _combined(
+            exit_working, _limiting_side('Internal BUY', buy_working, shared), reason=exit_working[1])
     else:
         enabled, working = ('yellow', 'Runtime policy unverified'), _combined(
             wh, ph, ('yellow', 'TRADING strategy unverified'), reason='')
