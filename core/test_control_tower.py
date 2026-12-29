@@ -173,7 +173,26 @@ def test_portfolio_uses_read_model_and_venue_failure_surfaces(sample):
     assert rows['Binance API connectivity']['working'][0] == 'red'
     assert rows['Internal BUY']['working'][0] == 'red'
     assert rows['External SELL']['working'][0] == 'red'
-    assert rows['Trader Portfolio API']['working'][0] == 'yellow'
+    assert rows['Trader Portfolio API']['working'] == ('green', 'API available. Portfolio data partial or stale')
+
+
+@pytest.mark.parametrize(('result', 'expected'), [
+    ({'status': 'DEGRADED', 'operational': {'status': 'PARTIAL'}},
+     ('green', 'API available. Valuation partial')),
+    ({'status': 'UNAVAILABLE', 'reason': 'no_snapshot'},
+     ('yellow', 'Portfolio publication missing')),
+    ({'status': 'UNAVAILABLE', 'reason': 'accounting_observation_expired'},
+     ('yellow', 'Portfolio accounting evidence stale')),
+    ({'status': 'UNAVAILABLE', 'reason': 'publication_unverified'},
+     ('red', 'Portfolio publication did not verify')),
+    ({'status': 'UNAVAILABLE', 'reason': 'portfolio_database_unavailable'},
+     ('red', 'Portfolio database read failed')),
+    ({'status': 'UNAVAILABLE', 'reason': 'portfolio_reader_busy'},
+     ('yellow', 'Portfolio reader busy')),
+])
+def test_portfolio_api_availability_and_data_quality(sample, result, expected):
+    sample['portfolio'] = result
+    assert control_tower.evaluate(**sample)['Trader Portfolio API']['working'] == expected
 
 
 def test_no_recent_signed_spot_check_does_not_require_an_idle_agent_to_trade(sample):
@@ -231,15 +250,15 @@ def test_trading_buy_resume_requires_current_acknowledgement_and_cycle(sample):
     sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
     assert control_tower.evaluate(**sample)['TRADING strategy']['working'][0] == 'yellow'
     sample['producer']['internal'] = 'ON:new:'
-    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('yellow', 'Awaiting evaluation cycle')
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('yellow', 'Internal BUY: Awaiting evaluation cycle')
 
     sample['producer']['cycles']['BUY'].update(at=now.isoformat(), outcome='EXECUTION_ERROR')
-    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('red', 'Execution Error')
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == ('red', 'Internal BUY: Execution Error')
 
 
 @pytest.mark.parametrize('buy_gate', ['on', 'off', 'paused'])
 @pytest.mark.parametrize(('failure', 'reason'), [
-    ('exit', 'Execution Error'),
+    ('exit', 'TRADING SELL: Execution Error'),
     ('worker', 'Worker failed'),
     ('venue', 'Signed Spot account check failed'),
 ])
@@ -264,8 +283,24 @@ def test_trading_with_an_active_side_unverified_is_yellow(sample, side):
         sample['producer']['cycles']['SELL']['trading'] = 'INCOMPLETE'
     else:
         sample['producer']['cycles']['BUY']['outcome'] = 'INCOMPLETE'
+    capability = 'TRADING SELL' if side == 'SELL' else 'Internal BUY'
     assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == (
-        'yellow', 'Evaluation evidence incomplete',
+        'yellow', f'{capability}: Evaluation evidence incomplete',
+    )
+
+
+def test_trading_reports_failed_buy_ahead_of_incomplete_exit(sample):
+    sample['producer']['cycles']['SELL']['trading'] = 'INCOMPLETE'
+    sample['worker']['requests']['internal_buy'] = {'issue': 'unresolved'}
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == (
+        'red', 'Internal BUY: Unresolved Execution',
+    )
+
+
+def test_trading_reports_sell_turn_failure_even_after_scope_evaluated(sample):
+    sample['producer']['cycles']['SELL']['outcome'] = 'EXECUTION_ERROR'
+    assert control_tower.evaluate(**sample)['TRADING strategy']['working'] == (
+        'red', 'TRADING SELL: Execution Error',
     )
 
 
@@ -283,7 +318,7 @@ def test_global_buy_resume_requires_a_new_cycle_with_internal_buy_continuously_o
     sample['worker']['control'] = sample['desired_global'] | {'observed_at': now.isoformat()}
     rows = control_tower.evaluate(**sample)
     assert rows['Internal BUY']['working'] == ('yellow', 'Awaiting evaluation cycle')
-    assert rows['TRADING strategy']['working'] == ('yellow', 'Awaiting evaluation cycle')
+    assert rows['TRADING strategy']['working'] == ('yellow', 'Internal BUY: Awaiting evaluation cycle')
 
     cycle['at'] = now.isoformat()
     rows = control_tower.evaluate(**sample)
