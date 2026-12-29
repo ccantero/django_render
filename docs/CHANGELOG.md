@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.90
+doc_version: 1.1.91
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-29
@@ -12,9 +12,10 @@ source_repo: django_render
 ## 2026-12-29 - 4.2.1 Control Tower operational evidence
 
 Control Tower reports Trader Portfolio API availability separately from
-partial valuation or other degraded portfolio evidence. TRADING strategy
-status identifies the limiting active capability and preserves shared
-runtime and venue failures. See the [operator guide](CONTROL_TOWER.md).
+partial valuation, unavailable valuation, and other degraded portfolio
+evidence. TRADING strategy status identifies the limiting active capability
+and preserves shared runtime and venue failures. See the
+[operator guide](CONTROL_TOWER.md).
 
 ## 2026-12-27 - 4.2.0 Mobile Control Tower
 

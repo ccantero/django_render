@@ -177,8 +177,12 @@ def test_portfolio_uses_read_model_and_venue_failure_surfaces(sample):
 
 
 @pytest.mark.parametrize(('result', 'expected'), [
-    ({'status': 'DEGRADED', 'operational': {'status': 'PARTIAL'}},
+    ({'status': 'DEGRADED', 'operational': {'status': 'PARTIAL', 'snapshot': {'valuation_status': 'PARTIAL'}}},
      ('green', 'API available. Valuation partial')),
+    ({'status': 'DEGRADED', 'operational': {'status': 'PARTIAL', 'snapshot': {'valuation_status': 'UNAVAILABLE'}}},
+     ('green', 'API available. Valuation unavailable')),
+    ({'status': 'DEGRADED', 'operational': {'status': 'PARTIAL'}},
+     ('green', 'API available. Portfolio data partial or stale')),
     ({'status': 'UNAVAILABLE', 'reason': 'no_snapshot'},
      ('yellow', 'Portfolio publication missing')),
     ({'status': 'UNAVAILABLE', 'reason': 'accounting_observation_expired'},

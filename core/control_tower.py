@@ -243,7 +243,11 @@ def _portfolio(result, credentials):
     if status == 'DEGRADED':
         operational = _object(result.get('operational'))
         if operational.get('status') == 'PARTIAL':
-            return enabled, ('green', 'API available. Valuation partial')
+            valuation = _object(operational.get('snapshot')).get('valuation_status')
+            if valuation == 'PARTIAL':
+                return enabled, ('green', 'API available. Valuation partial')
+            if valuation == 'UNAVAILABLE':
+                return enabled, ('green', 'API available. Valuation unavailable')
         return enabled, ('green', 'API available. Portfolio data partial or stale')
     if reason == 'portfolio_reader_busy':
         return enabled, ('yellow', 'Portfolio reader busy')
