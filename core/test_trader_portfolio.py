@@ -71,6 +71,34 @@ class TraderPortfolioViews(TestCase):
             self.assertContains(page, text)
         self.assertNotContains(page, "200.000 USDT")
 
+    @patch("core.trader.current", return_value=None)
+    @patch("core.trader_portfolio.read")
+    def test_mobile_portfolio_distinguishes_range_exact_zero_and_unavailable(self, read, current):
+        self.client.force_login(operator())
+        for eligibility, slots, uncertainty in (
+            (dict(max_positions=4, free_position_slots=dict(exact=None, lower=2, upper=3),
+                  effective_occupied_positions=dict(exact=None, lower=1, upper=2),
+                  unknown_valuation_capacity_count=1), "2–3 de 4", True),
+            (dict(max_positions=4, free_position_slots=dict(exact=0, lower=0, upper=0),
+                  effective_occupied_positions=dict(exact=4, lower=4, upper=4),
+                  unknown_valuation_capacity_count=0), "0 de 4", False),
+            (None, "Sin datos", False),
+        ):
+            with self.subTest(slots=slots):
+                read.return_value = {
+                    "status": "AVAILABLE",
+                    "capital": dict(journal_usdt="100", journal_usdt_net_commitments="100",
+                                    unresolved_usdt_commitments="0"),
+                    "buy_eligibility": eligibility,
+                }
+                page = self.client.get(PAGE)
+                self.assertContains(page, f"<dt>Cupos libres TRADING</dt><dd>{slots}</dd>", html=True)
+                if uncertainty:
+                    self.assertContains(page, "Cupos TRADING confirmados · 1")
+                    self.assertContains(page, "Activos TRADING con cupo incierto · 1")
+                else:
+                    self.assertNotContains(page, "Activos TRADING con cupo incierto")
+
     def test_percent_display_uses_exact_es_ar_decimal(self):
         template = Template("{% load trader_numbers %}{{ percent|es_ar_decimal:2 }}%")
         self.assertEqual(template.render(Context({"percent": "-1234.125"})), "-1.234,125%")

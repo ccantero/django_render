@@ -27,13 +27,27 @@
       {% if portfolio.capital %}
         <dl class="trader-stats">
           <div><dt>USDT sin comprometer</dt><dd>{{ portfolio.capital.journal_usdt_net_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
-          <div><dt>Cupos libres conservadores</dt><dd>{% if portfolio.buy_eligibility %}{{ portfolio.buy_eligibility.free_position_slots.lower }} de {{ portfolio.buy_eligibility.max_positions }}{% else %}Sin datos{% endif %}</dd></div>
+          <div>
+            <dt>Cupos libres TRADING</dt>
+            <dd>
+              {% with slots=portfolio.buy_eligibility.free_position_slots %}
+                {% if slots %}
+                  {% if slots.exact != None %}{{ slots.exact }}{% else %}{{ slots.lower }}–{{ slots.upper }}{% endif %} de {{ portfolio.buy_eligibility.max_positions }}
+                {% else %}
+                  Sin datos
+                {% endif %}
+              {% endwith %}
+            </dd>
+          </div>
           <div><dt>USDT en el diario</dt><dd>{{ portfolio.capital.journal_usdt|es_ar_decimal:2 }}</dd></div>
           <div><dt>Compromisos USDT</dt><dd>{{ portfolio.capital.unresolved_usdt_commitments|es_ar_decimal:2|default:"Sin datos" }}</dd></div>
         </dl>
         <p class="trader-note">Capital del diario. Fondos libres en Binance desconocidos.</p>
         {% if portfolio.buy_eligibility %}
-          <p class="trader-note">Cupos ocupados con reservas · {{ portfolio.buy_eligibility.effective_occupied_positions.upper }}. Incluye exposición sin valoración.</p>
+          <p class="trader-note">Cupos TRADING confirmados · {{ portfolio.buy_eligibility.effective_occupied_positions.lower }}</p>
+          {% if portfolio.buy_eligibility.unknown_valuation_capacity_count %}
+            <p class="trader-note">Activos TRADING con cupo incierto · {{ portfolio.buy_eligibility.unknown_valuation_capacity_count }}. El mínimo de cupos libres es conservador.</p>
+          {% endif %}
         {% endif %}
       {% else %}
         <p class="trader-notice">Saldo V2 no disponible. {% if portfolio.accounting.status == "STALE" %}El corte contable venció.{% else %}No hay un corte contable verificable.{% endif %}</p>
