@@ -4,9 +4,9 @@ import json
 import os
 import resource
 import subprocess
-from decimal import Decimal
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from statistics import median, quantiles
 from time import monotonic, sleep
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker):
+def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, request):
     service = trader_portfolio.canonical_reader()
     pg = service.psycopg
     from v2.online_portfolio import OnlinePortfolio, PortfolioObservation
@@ -107,6 +107,11 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker):
                 dict(asset="BNB", symbol="BNBUSDT", scope="HOLD", quantity=Decimal("0.01"), basis=None, price=None),
             ]
             balances = {"USDT": "100", "ETH": "0.125", "BNB": "0.01"}
+            mixed_scope = getattr(request, "param", None) == "uncertain_trading"
+            if mixed_scope:
+                rows.append(dict(asset="ETH", symbol="ETHUSDT", scope="HOLD", quantity=Decimal("1"),
+                                 basis=None, price=None))
+                balances["ETH"] = "1.125"
             holdings, capacity = service.summarize_holdings(rows, balances, {}, 4, "5", detail_limit=150)
             requests = dict(unresolved_count=1, pending_count=0, submitting_count=1, unknown_count=0,
                             pending_buy_count=0, submitting_or_unknown_buy_count=1, usdt_commitments="10",
@@ -119,11 +124,17 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker):
                               lots=dict(active_count=0, detail=[], detail_omitted_count=0), requests=requests)
 
             marks = {"ETH": ("1600", mark_at), "BNB": ("600", mark_at)}
+            quotes = None
+            if mixed_scope:
+                quotes = {asset: dict(bid_price=bid, ask_price=ask, bid_quantity="1", ask_quantity="1",
+                                      acquired_at=mark_at)
+                          for asset, bid, ask in (("ETH", "39", "41"), ("BNB", "600", "600"))}
             sample = PortfolioObservation({"balances": balances, "watermark": 1}, marks, now.isoformat(),
-                                          1, 1, 0, projection_version=version, rows=rows)
+                                          1, 1, 0, projection_version=version, rows=rows, inventory_quotes=quotes)
             with (AccountGuard(account, tmp_path) as guard,
                   closing(OnlinePortfolio(tmp_path, STREAM, pin, guard=guard, opening_message_id=opening)) as online):
-                raw = online.publish(1, now.isoformat(), None, sample, side="SELL", config=config,
+                side, outcome = ("BUY", "NO_PROPOSAL") if mixed_scope else ("SELL", None)
+                raw = online.publish(1, now.isoformat(), outcome, sample, side=side, config=config,
                                      catalog=None, max_age=120, accounting=accounting)
                 service.publish_remote_portfolio(admin_url, STREAM, account, json.loads(raw))
 
@@ -237,6 +248,38 @@ def test_portfolio_postgres_end_to_end(disposable_portfolio, settings, monkeypat
     assert monotonic() - start < 8.5
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("disposable_portfolio", ["uncertain_trading"], indirect=True)
+@TARGET
+@AGENTS
+def test_scoped_capacity_renders_uncertainty_with_current_whole_asset_mark(disposable_portfolio, monkeypatch):
+    admin, _, _, _, _, journal_url = disposable_portfolio
+    journal = connections["default"].settings_dict.copy() | dj_database_url.parse(journal_url)
+    monkeypatch.setitem(connections.databases, "v2", journal)
+    client = Client()
+    response = client.get(PORTFOLIO, headers={"Authorization": f"Bearer {AGENT_TOKEN}"})
+    assert response.status_code == 200, response.content
+    portfolio = response.json()
+    assert portfolio["status"] == "AVAILABLE"
+    assert portfolio["accounting"]["status"] == "VERIFIED"
+    assert portfolio["operational"]["status"] == "FRESH"
+    assert portfolio["holdings"]["unknown_valuation_count"] == 0
+    eligibility = portfolio["buy_eligibility"]
+    assert eligibility["unknown_valuation_capacity_symbols"] == ["ETHUSDT"]
+    assert eligibility["effective_occupied_positions"] == dict(exact=None, lower=0, upper=1)
+    assert eligibility["free_position_slots"] == dict(exact=None, lower=3, upper=4)
+
+    client.force_login(operator())
+    page = client.get(PAGE)
+    html = page.content.decode()
+    assert page.status_code == 200, page.context.get("error")
+    assert "3–4 de 4" in html
+    assert "Cupos TRADING confirmados · 0" in html
+    assert "Activos TRADING con cupo incierto · 1" in html
+    assert "Valoraciones vigentes" in html
+    assert admin.execute("SELECT next_seq FROM v2.streams").fetchone() == (2,)
+
+
 @pytest.mark.django_db(transaction=True)
 @TARGET
 @AGENTS
@@ -303,8 +346,7 @@ def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposab
 
     admin, _, service, _, now, admin_url = disposable_portfolio
     pg = service.psycopg
-    # The Django branch can be deployed against either version of the bot schema.
-    admin.execute("CREATE TABLE v2.operational_status (stream_id uuid, lane text, evidence jsonb)")
+    # Exercise the table from the pinned migration before checking legacy-schema fallback.
     admin.execute("INSERT INTO v2.operational_status VALUES (%s, 'worker', %s::jsonb)",
                   (STREAM, json.dumps(dict(version=1, at=now.isoformat()))))
     password = uuid4().hex

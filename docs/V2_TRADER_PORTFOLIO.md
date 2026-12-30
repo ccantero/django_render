@@ -1,9 +1,9 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.0.1
+doc_version: 1.0.2
 schema_version: unknown
 runtime_min_version: 4.0.0
-last_verified_at: 2026-12-24
+last_verified_at: 2026-12-30
 source_repo: django_render
 ---
 
@@ -114,15 +114,25 @@ verified holdings and balances entirely.
   and display bounds. See `operational.status` before using any marks in
   `operational.snapshot`. A stale snapshot can retain historical evidence
   and amounts for current holdings depend on a current mark.
-- `buy_eligibility` carries capacity bounds, material or unknown exposure,
-  same-asset blocking, reviewed universe size and busy BUY symbols where the
-  Worker published them. `free_position_slots.lower` is conservative.
-  Request-dependent busy symbols can be null even with verified exposure.
-  A fresh rejection summary describes an evaluation at its own cut.
-  Journal capital and its net commitments do not measure verified exchange
-  free balance. A symbol outside the blocking sets is only a candidate for
-  further checks. The Worker decides admission based on current controls,
-  capital, inventory, filters, and market evidence.
+- `buy_eligibility` carries the canonical TRADING capacity bounds. Material
+  TRADING inventory occupies one slot per asset. HOLD, confirmed TRADING dust,
+  and the BNB commission reserve occupy zero slots. When TRADING materiality
+  is uncertain, `effective_occupied_positions.lower` counts confirmed slots
+  and the upper bound includes the uncertain assets. The PWA displays
+  `free_position_slots.exact` if present, including zero, and `lower–upper`
+  otherwise. The lower bound is conservative. If Django has no usable
+  capacity evidence, it displays `Sin datos`. The uncertain assets are counted
+  separately in `unknown_valuation_capacity_count` and listed as
+  `unknown_valuation_capacity_symbols` in the API. A current valuation for the
+  whole asset can coexist with an uncertain TRADING slot. [Snapshot contract][snapshot]
+- The compatibility fields `same_asset_blocking_*` describe exposure. An
+  existing material TRADING position can accept another BUY without consuming
+  a new slot. Acquisitions scoped to HOLD also use zero TRADING slots.
+  Request-dependent `busy_buy_symbols` can be null even with verified exposure.
+  A fresh rejection summary describes an evaluation at its own cut. The
+  portfolio is advisory. The Worker revalidates current controls, capital,
+  inventory, filters, market evidence and any in-flight reservations. Journal
+  capital and its net commitments are separate from Binance free balance.
 - Compact evidence v1 does not provide an eligible candidate list or aggregate
   equity or PnL. The smallest follow-up for candidate discovery is a bounded,
   versioned list of evaluated symbols with per-symbol eligibility or rejection,
@@ -135,8 +145,16 @@ verified holdings and balances entirely.
 
 ## Owner rollout and read-only acceptance
 
+When the remote portfolio function is already available, upgrade the Django
+reader before the producer starts publishing scoped TRADING capacity. The
+pinned reader accepts earlier publications. An older reader can reject new
+records when TRADING capacity uncertainty exceeds whole-asset valuation
+uncertainty. Treat both releases as separately authorized operations. The
+initial enablement procedure below covers installations predating the remote
+portfolio function.
+
 1. Approve the exact BinanceBot merge SHA
-   `008e399a3512a98454c5250fd9141f2098539715` and the exact Django release
+   `d897554ef2f844f13b13cee8a6a7ce6304b806e9` and the exact Django release
    commit that lands this PR on `main`. Use the PR's recorded head for review,
    then record and approve the actual merge or fast-forward SHA for Render.
    The guarded deployer requires the approved BinanceBot SHA to be the current
@@ -160,10 +178,11 @@ verified holdings and balances entirely.
    PAUSE effective throughout the authorized window. After the capacity gate
    passes, set `V2_REMOTE_PORTFOLIO_ENABLED=true` in the approved Worker
    EnvironmentFile and run the [guarded deployer][deploy] once. With approved
-   inputs run `bash scripts/run_all_steps.sh 008e399a3512a98454c5250fd9141f2098539715`
+   inputs run `bash scripts/run_all_steps.sh d897554ef2f844f13b13cee8a6a7ce6304b806e9`
    or use the trusted reviewed launcher path for an older checkout as described
-   there. It applies migration `0005_portfolio_snapshot` before starting the
-   new Worker, checks inventory/readiness and confirms the exact SHA. If this
+   there. It applies pending V2 migrations, including `0005_portfolio_snapshot`,
+   before starting the new Worker, checks inventory/readiness and confirms the
+   exact SHA. If this
    SHA and migration are already live with publication disabled, use one
    controlled restart after the capacity gate and flag change. The Worker
    uses the existing application grants. A manually provisioned Worker requires
@@ -214,8 +233,8 @@ verified holdings and balances entirely.
    accounting and independently labeled valuation/request evidence. Compare
    the economic cut with the guarded local CLI if a discrepancy needs checking.
    On iPhone open **Portafolio y operaciones V2** from the existing PWA,
-   verify journal capital, capacity, TRADING and HOLD labels, requested
-   controls, and the original operation receipt when available. Inspect BUY
+   verify journal capital, exact or ranged TRADING capacity, TRADING and HOLD
+   labels, requested controls, and the original operation receipt when available. Inspect BUY
    and eligible SELL confirmation without submitting. Refresh once and check
    the publication progresses. Keep PAUSE until the owner separately authorizes
    a change and explicitly confirms RUN. This acceptance uses no test
@@ -235,10 +254,11 @@ verified holdings and balances entirely.
    in the runtime runbook. Removing the optional feature does not require
    restoring database history.
 
-[postgres]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/VPS_POSTGRES_RUNBOOK.md
-[budget]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
-[deploy]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#deploy-an-approved-release
-[remote]: https://github.com/ccantero/binancebot/blob/008e399a3512a98454c5250fd9141f2098539715/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+[postgres]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/VPS_POSTGRES_RUNBOOK.md
+[budget]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
+[deploy]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#deploy-an-approved-release
+[remote]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+[snapshot]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
 
 ## Validation
 
@@ -254,7 +274,10 @@ DJANGO_SKIP_ENV_FILE=1 RUN_V2_PORTFOLIO_POSTGRES=1 \
 The test provisions a fresh loopback-only container. It applies upstream
 migrations, exercises the actual function and scoped Bearer API, checks
 minimal grants, freshness and malformed evidence, and verifies independent
-Trader publication, rate limits and manual recovery. Disabling the reader
+Trader publication, rate limits and manual recovery. The mixed ETH fixture
+verifies the scoped capacity range through both the Bearer API and staff PWA
+while whole-asset marks remain current. The standard suite checks exact zero
+and unavailable capacity separately. Disabling the reader
 after rendering a valid SELL form blocks publication. Disabling it after
 acceptance preserves status and idempotent retry. The stock public CI
 runs the standard suite without checking out the private module. Run the

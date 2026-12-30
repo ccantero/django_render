@@ -1,13 +1,22 @@
 ---
 doc_id: changelog
-doc_version: 1.1.91
+doc_version: 1.1.92
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-29
+last_verified_at: 2026-12-30
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-30 - 4.2.2 BUY V2 capacity evidence
+
+The Trading PWA shows exact free TRADING slots when known, a conservative
+range when uncertain, and a separate count of uncertain TRADING assets.
+It distinguishes a confirmed zero from unavailable capacity. The canonical
+portfolio reader is pinned to BinanceBot `d897554ef2f844f13b13cee8a6a7ce6304b806e9`.
+The shared data contract and KPI registry match that revision. See the
+[portfolio guide](V2_TRADER_PORTFOLIO.md).
 
 ## 2026-12-29 - 4.2.1 Control Tower operational evidence
 
