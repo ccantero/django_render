@@ -1,13 +1,21 @@
 ---
 doc_id: changelog
-doc_version: 1.1.92
+doc_version: 1.1.93
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-30
+last_verified_at: 2026-12-31
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-31 - 4.2.3 Trading V2 navigation
+
+Staff and superusers can open **Portafolio V2** from the shared navigation
+next to **Control Tower**. Inside the trading screens, the desktop and mobile
+menus show both operator pages and **Salir**. The portfolio and internal BUY
+evidence stay in the V2 flow. The portfolio no longer shows a fixed line for
+unavailable equity and PnL totals.
 
 ## 2026-12-30 - 4.2.2 BUY V2 capacity evidence
 

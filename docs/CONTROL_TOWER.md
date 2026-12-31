@@ -1,16 +1,16 @@
 ---
 doc_id: control-tower
-doc_version: 1.1.3
+doc_version: 1.1.4
 schema_version: unknown
 runtime_min_version: 4.2.1
-last_verified_at: 2026-12-29
+last_verified_at: 2026-12-31
 source_repo: django_render
 ---
 
-# Control Tower V1
+# Control Tower
 
-Open **Control Tower** from **Portafolio y operaciones V2** or the site menu
-while signed in as staff or superuser. Use **Trading** to return to the
+Open **Control Tower** from **Portafolio V2** or its trading menu
+while signed in as staff or superuser. Use **Portafolio V2** to return to the
 portfolio and operations page. The read-only page at `/bot/control-tower/`
 refreshes the evidence in place every 30 seconds and follows the system
 color scheme. Expanded rows stay open while their evidence updates. If a

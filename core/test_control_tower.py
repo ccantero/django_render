@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 import pytest
@@ -91,9 +92,32 @@ def test_view_staff_get_refresh_and_no_cache(client, django_user_model, monkeypa
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('user_fields', 'visible'), [
+    (None, False),
+    ({}, False),
+    ({'is_staff': True}, True),
+    ({'is_superuser': True}, True),
+], ids=['anonymous', 'member', 'staff', 'superuser'])
+def test_portfolio_link_in_shared_operator_menu(client, django_user_model, user_fields, visible):
+    if user_fields is not None:
+        client.force_login(django_user_model.objects.create_user('operator', **user_fields))
+
+    page = client.get(reverse('home'))
+    assert page.status_code == 200
+    navbar = page.content.split(b'id="navbar-menu"', 1)[1].split(b'</nav>', 1)[0]
+    portfolio = f'<a class="nav-link" href="{reverse("trader_buy")}">Portafolio V2</a>'.encode()
+    tower = f'<a class="nav-link" href="{reverse("control_tower")}">Control Tower</a>'.encode()
+    assert (tower in navbar) is visible
+    assert (portfolio in navbar) is visible
+    assert f'href="{reverse("dashboard_demo")}"'.encode() in navbar
+    assert f'href="{reverse("currencyconverter:calculadora")}"'.encode() in navbar
+    assert (f'href="{reverse("dust_dashboard")}"'.encode() in navbar) is (user_fields is not None)
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize('role', ['is_staff', 'is_superuser'])
 def test_trading_pwa_links_to_control_tower_and_back(client, django_user_model, monkeypatch, sample, role, settings):
-    monkeypatch.setattr(trader_views.trader_portfolio, 'read', lambda: {})
+    monkeypatch.setattr(trader_views.trader_portfolio, 'read', lambda: {'capital': {'journal_usdt': '100'}})
     settings.V2_STREAM_ID = '00000000-0000-0000-0000-000000000001'
     settings.V2_ACCOUNT_REF = 'fixture'
     monkeypatch.setattr(trader_views.trader, 'bounded', lambda *args: None)
@@ -110,6 +134,18 @@ def test_trading_pwa_links_to_control_tower_and_back(client, django_user_model, 
     tower_page = client.get(tower)
     assert tower_page.status_code == 200
     assert f'href="{trading}"'.encode() in tower_page.content
+
+    internal_page = client.get(reverse('internal_buy'))
+    assert internal_page.status_code == 200
+    expected_links = {trading.encode(), tower.encode()}
+    for page in (trading_page, tower_page, internal_page):
+        navbar = page.content.split(b"id='navbar'", 1)[1].split(b'</nav>', 1)[0]
+        assert set(re.findall(rb'<a class="nav-link" href="([^"]+)"', navbar)) == expected_links
+        assert f'href="{trading}">Trading V2</a>'.encode() in navbar
+        assert f'action="{reverse("logout")}"'.encode() in navbar
+        assert f'href="{reverse("dashboard")}'.encode() not in page.content
+
+    assert b'Patrimonio total, PnL realizado y PnL no realizado' not in trading_page.content
 
 
 @pytest.mark.django_db

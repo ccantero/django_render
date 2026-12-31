@@ -1,21 +1,22 @@
 ---
 doc_id: pwa-buy
-doc_version: 1.3.0
+doc_version: 1.3.1
 schema_version: unknown
 runtime_min_version: 4.0.0
-last_verified_at: 2026-12-27
+last_verified_at: 2026-12-31
 source_repo: django_render
 ---
 
 # Manual V2 trading from the PWA
 
-Use **Portafolio y operaciones V2** from the staff dashboard. The page shows
+Open **Portafolio V2** from the staff navigation. The page shows
 the compact V2 portfolio, existing global and internal BUY controls, and
 manual BUY and discretionary TRADING SELL. Portfolio configuration, freshness,
 and owner acceptance are covered in the [V2 portfolio runbook](V2_TRADER_PORTFOLIO.md).
 
-Use **Control Tower** in the trading header to check operations in the same
-staff session. Use **Trading** on the status page to return. See the
+The trading menu offers **Portafolio V2**, **Control Tower** and **Salir**.
+Use **Controles BUY → Ver evidencia** in the portfolio to open the internal
+BUY page. Use **Portafolio V2** to return to the portfolio. See the
 [Control Tower operator guide](CONTROL_TOWER.md) for the status labels.
 
 ## Connection and authorization
