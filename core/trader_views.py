@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from core import trader, trader_agent, trader_evidence, trader_portfolio
+from core import trader, trader_activity, trader_agent, trader_evidence, trader_portfolio
 from core.models import AppSetting, BotControl
 from core.views import _client_wants_html
 from dashboard.views import staff_or_superuser_required
@@ -36,7 +36,8 @@ def _error(request, code, status):
 @require_GET
 def buy(request):
     portfolio = trader_portfolio.read()
-    context = {"portfolio": portfolio, "desired": trader_evidence.desired_state()}
+    context = {"portfolio": portfolio, "desired": trader_evidence.desired_state(),
+               "current_positions": trader_activity.current_positions(portfolio), "recent_activity": None}
     try:
         stream, account = trader.target()
         setting = AppSetting.objects.filter(key="v2.internal_buy." + stream).first()
@@ -55,6 +56,11 @@ def buy(request):
             request.session[key] = operation
     except DatabaseError:
         return render(request, "buy.html", context | {"error": "journal_unavailable"}, status=503)
+    try:
+        context["recent_activity"] = trader_activity.recent_activity(trader.bounded(trader.recent_operations))
+    except DatabaseError:
+        # Optional history cannot invalidate the existing portfolio or controls.
+        pass
     return render(request, "buy.html", context | {
         "request_id": operation, "result": result, "stream": stream,
         "symbol": _symbol(request.GET.get("symbol", "")),

@@ -73,6 +73,10 @@
     </section>
   {% endif %}
 
+  {% if portfolio %}
+    {% include "includes/trader_activity.html" %}
+  {% endif %}
+
   {% if on_token %}
     <section class="trader-card" id="buy-controls" aria-labelledby="controls-title">
       <div class="trader-section-title">

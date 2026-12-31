@@ -1,4 +1,6 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from django.db import DatabaseError
 
 from django.template import Context, Template
 from django.test import Client, TestCase, override_settings
@@ -102,3 +104,123 @@ class TraderPortfolioViews(TestCase):
     def test_percent_display_uses_exact_es_ar_decimal(self):
         template = Template("{% load trader_numbers %}{{ percent|es_ar_decimal:2 }}%")
         self.assertEqual(template.render(Context({"percent": "-1234.125"})), "-1.234,125%")
+
+    @patch("core.trader.current", return_value=None)
+    @patch("core.trader_portfolio.read")
+    @patch("core.trader.recent_operations")
+    def test_staff_activity_uses_confirmed_slots_and_actual_sell_evidence(self, recent, read, current):
+        read.return_value = {
+            "status": "DEGRADED", "accounting": {"status": "VERIFIED"},
+            "operational": {"status": "PARTIAL", "sell_evidence": {
+                "status": "FRESH", "journal_tip_current": True,
+                "evaluated_at": "2026-12-31T12:00:00Z", "detail": [
+                    {"asset": "ETH", "symbol": "ETHUSDT", "scope": "TRADING", "quantity": "1",
+                     "fresh": True, "decision": "NO_EXIT_SIGNAL", "outcome": "NO_EXIT_SIGNAL"},
+                ],
+            }},
+            "buy_eligibility": {"capacity_occupying_symbols": {
+                "confirmed": ["ETHUSDT", "SOLUSDT"], "with_unknown_reserved": ["ETHUSDT", "SOLUSDT", "OPUSDT"],
+            }},
+            "holdings": {"positive_asset_count": 2, "detail": [
+                {"asset": "ETH", "symbol": "ETHUSDT", "classification": "MATERIAL",
+                 "scopes": {"TRADING": {"quantity": "1", "cost_basis_usdt": "100", "value_usdt": "102.5"}}},
+                {"asset": "BNB", "symbol": "BNBUSDT", "classification": "MATERIAL",
+                 "scopes": {"HOLD": {"quantity": "2", "cost_basis_usdt": "100", "value_usdt": "110"}}},
+            ]},
+        }
+        recent.return_value = [
+            ("SellRequest", "protective-owner", "OPUSDT", "stop_loss_reached",
+             "2026-12-31T13:00:00Z", "9.70", "10.0", "-0.31", "KNOWN", "KNOWN"),
+            ("BuyRequest", "grok-bot", "ZENUSDT", "momentum",
+             "2026-12-31T12:00:00Z", "10", "10", None, "KNOWN", "KNOWN"),
+            ("BuyRequest", "runtime-threshold", "DOTUSDT", "signal",
+             "2026-12-31T11:00:00Z", "10", "10", None, "KNOWN", "KNOWN"),
+            ("SellRequest", "runtime-threshold", "LINKUSDT", "take_profit_reached",
+             "2026-12-31T10:00:00Z", "10.5", "10", "0.5", "KNOWN", "KNOWN"),
+            ("SellRequest", "external", "OTHERUSDT", "discretionary",
+             "2026-12-31T09:00:00Z", "10", None, None, "UNKNOWN", "KNOWN"),
+        ]
+        self.client.force_login(operator())
+        page = self.client.get(PAGE)
+        self.assertContains(page, "Posiciones actuales")
+        self.assertContains(page, "+2,50%")
+        self.assertContains(page, "Monitoreando SL/TP")
+        self.assertContains(page, "SOLUSDT")
+        self.assertContains(page, "OPUSDT")
+        self.assertContains(page, "Últimas operaciones")
+
+        for line in ("SELL · Stop Loss", "-3,10%", "BUY · grok-bot", "BUY · Bot interno",
+                     "SELL · Take Profit", "+5,00%", "Sin PnL", "31/12 10:00 ART"):
+            self.assertContains(page, line)
+        self.assertEqual(len(page.context["current_positions"]), 3)
+        self.assertNotIn("BNB", [r["asset"] for r in page.context["current_positions"]])
+        self.assertIn("no-store", page.headers["Cache-Control"])
+        recent.reset_mock()
+        read.return_value = {"status": "AVAILABLE", "publication": None}
+        response = self.get_portfolio()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b"grok-bot", response.content)
+        recent.assert_not_called()
+
+    @patch("core.trader.current", return_value=None)
+    @patch("core.trader.recent_operations", side_effect=DatabaseError("journal timeout"))
+    @patch("core.trader_portfolio.read", return_value={"status": "UNAVAILABLE"})
+    def test_optional_history_failure_does_not_break_manual_page(self, read, history, current):
+        self.client.force_login(operator())
+        page = self.client.get(PAGE)
+        self.assertContains(page, "Historial no disponible.")
+        self.assertContains(page, "Enviar solicitud BUY")
+
+    def test_sell_evidence_fails_closed_and_selected_trade_can_clear_trigger(self):
+        from core.trader_activity import current_positions
+
+        row = dict(asset="ETH", symbol="ETHUSDT", scope="TRADING", quantity="1", fresh=True,
+                   decision="TAKE_PROFIT", outcome="NO_EXIT_SIGNAL", selected_decision="NO_EXIT_SIGNAL")
+        evidence = dict(status="FRESH", journal_tip_current=False, detail=[row])
+        scope = dict(quantity="1", value_usdt="105", cost_basis_usdt="100")
+        portfolio = dict(accounting={"status": "VERIFIED"},
+                         buy_eligibility={"capacity_occupying_symbols": {
+                             "confirmed": ["ETHUSDT"], "with_unknown_reserved": ["ETHUSDT"]}},
+                         operational={"status": "FRESH", "sell_evidence": evidence},
+                         holdings={"detail": [{"asset": "ETH", "symbol": "ETHUSDT",
+                                               "scopes": {"TRADING": scope}}]})
+        position, = current_positions(portfolio)
+        self.assertEqual(position["status"], "Monitoreando SL/TP")
+        self.assertTrue(position["historical"])
+        row.update(outcome="PUBLISHED", selected_decision="TAKE_PROFIT")
+        position, = current_positions(portfolio)
+        self.assertEqual(position["status"], "TP publicado · ejecución sin confirmar")
+        row["fresh"] = False
+        position, = current_positions(portfolio)
+        self.assertEqual(position["status"], "SL/TP sin evidencia vigente")
+        self.assertFalse(position["historical"])
+        row["fresh"] = True
+        row["quantity"] = "2"
+        self.assertEqual(current_positions(portfolio)[0]["status"], "SL/TP sin evidencia vigente")
+        row["quantity"] = "1"
+        evidence["status"] = "STALE"
+        portfolio["operational"]["status"] = "STALE"
+        self.assertIsNone(current_positions(portfolio)[0]["percent"])
+        self.assertEqual(current_positions(portfolio)[0]["status"], "SL/TP sin evidencia vigente")
+        portfolio["operational"]["status"] = "PARTIAL"
+        scope["cost_basis_usdt"] = None
+        self.assertIsNone(current_positions(portfolio)[0]["percent"])
+        portfolio["accounting"]["status"] = "STALE"
+        self.assertIsNone(current_positions(portfolio))
+
+    @patch("core.trader._journal")
+    def test_history_query_is_bounded_and_scoped_to_bound_account(self, journal):
+        from core import trader
+        from core.test_trader import STREAM
+
+        cursor = MagicMock()
+        journal.return_value.cursor.return_value.__enter__.return_value = cursor
+        cursor.fetchall.return_value = []
+        self.assertEqual(trader.recent_operations(), [])
+        sql, parameters = cursor.execute.call_args.args
+        self.assertEqual(parameters, [STREAM, "fixture"])
+        self.assertIn("stream_id=%s AND account_ref=%s", sql)
+        self.assertIn("payload->>'status'='SUCCESS'", sql)
+        self.assertIn("ORDER BY seq DESC LIMIT 10", sql)
+        self.assertTrue(sql.strip().startswith("SELECT"))
+        self.assertEqual(cursor.execute.call_count, 1)

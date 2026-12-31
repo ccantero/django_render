@@ -1,9 +1,9 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.63
+doc_version: 1.0.65
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-30
+last_verified_at: 2026-12-31
 source_repo: binanceBot
 ---
 
@@ -17,6 +17,18 @@ timestamps and per-invocation cycle counts. Request activity uses journal
 execution timestamps. The producer is the V2 runtime and the staff Django
 page consumes the latest evidence. Missing or stale evidence is unverified.
 These are health observations for operational review. [V2 operational contract](v2/DATA_CONTRACT.md#control-tower-operational-evidence-v1)
+
+## V2 PWA position and settled operation diagnostics (Django consumer)
+
+| Diagnostic | Source and formula | Availability |
+| --- | --- | --- |
+| TRADING open-position return | Verified scoped portfolio `(value_usdt - cost_basis_usdt) / cost_basis_usdt * 100` | Current usable mark, complete positive same-scope basis; approximate unrealized return, not an exit trigger. |
+| Settled SELL realized return | Terminal successful V2 settlement `accounting_summary.realized_pnl_usdt / allocated_cost_usdt * 100` | Known allocated and fee cost, positive allocated cost; net accounting-realized PnL, not aggregate performance. |
+| Last SELL evaluation disposition | Versioned bot `operational.sell_evidence`, actual TRADING decision/outcome | Verified matching quantity, cut and fresh row; an advanced journal is last observation only, publication is not execution. |
+
+The staff-only PWA renders these diagnostics; they do not affect strategy,
+BUY admission, accounting, legacy KPI formulas or external Trader identity
+visibility.
 
 ## V2 mobile evidence
 
@@ -295,10 +307,12 @@ diagnostics.
 
 V2 portfolio capacity uses one confirmed slot per material TRADING asset.
 Capacity bounds include uncertain TRADING materiality independently of the
-whole-asset valuation. The existing same-symbol fields report compatibility
-exposure. The V2_RUNTIME receipt and Worker also account for unresolved
-TRADING reservations. Pending HOLD contributes to cash commitments and
-reserves zero slots. [Portfolio fields](v2/DATA_CONTRACT.md#portfolio-snapshot-json-130)
+whole-asset valuation. Operator-confirmed Spot delistings use zero inventory
+slots while retaining their whole-asset valuation status. The existing
+same-symbol fields report compatibility exposure. The V2_RUNTIME receipt and
+Worker also account for unresolved TRADING reservations. Pending HOLD
+contributes to cash commitments and reserves zero slots.
+[Portfolio fields](v2/DATA_CONTRACT.md#portfolio-snapshot-json-130)
 · [Worker capacity contract](v2/DATA_CONTRACT.md#versioned-worker-trading-capacity)
 
 Source family: latest `bot_healthcheck.details`, `/buy_status` consumers, and

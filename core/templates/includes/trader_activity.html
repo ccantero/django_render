@@ -1,0 +1,58 @@
+{% load trader_numbers tz %}
+<section class="trader-card" aria-labelledby="current-positions-title">
+  <div class="trader-section-title"><h2 id="current-positions-title">Posiciones actuales</h2><span class="trader-tag">TRADING</span></div>
+  {% if current_positions == None %}
+    <p class="trader-note">Posiciones sin verificar.</p>
+  {% else %}
+    <ul class="trader-activity">
+      {% for position in current_positions %}
+        <li>
+          <div class="trader-activity-main"><strong>{{ position.asset }}</strong>
+            <small>{{ position.capacity }}</small>
+          </div>
+          <div class="trader-activity-result">
+            <strong class="trader-return {{ position.sign }}">{% if position.percent != None %}{{ position.percent }}%{% else %}Sin PnL{% endif %}</strong>
+            <small>{% if position.historical %}Última evaluación · {% endif %}{{ position.status }}</small>
+            {% if position.blocker %}<small>{{ position.blocker }}</small>{% endif %}
+          </div>
+        </li>
+      {% empty %}
+        <li>Sin posiciones que ocupen cupo.</li>
+      {% endfor %}
+    </ul>
+    {% if portfolio.operational.sell_evidence.status == "FRESH" %}
+      <p class="trader-note">SELL evaluado <time datetime="{{ portfolio.operational.sell_evidence.evaluated_at }}">{{ portfolio.operational.sell_evidence.evaluated_at }}</time></p>
+    {% endif %}
+    <p class="trader-note">Valor menos costo de TRADING; no realizado. <a href="#positions">Ver inventario y HOLD</a>.</p>
+  {% endif %}
+</section>
+
+<section class="trader-card" aria-labelledby="recent-activity-title">
+  <div class="trader-section-title"><h2 id="recent-activity-title">Últimas operaciones</h2></div>
+  {% if recent_activity == None %}
+    <p class="trader-note">Historial no disponible.</p>
+  {% else %}
+    <ul class="trader-activity">
+      {% for operation in recent_activity %}
+        <li>
+          <div class="trader-activity-main">
+            <strong>{{ operation.symbol }}</strong>
+            <small>{{ operation.action }} · {{ operation.source }}</small>
+            {% if operation.executed_at %}<small><time datetime="{{ operation.executed_at|date:'c' }}">{{ operation.executed_at|timezone:"America/Argentina/Buenos_Aires"|date:"d/m H:i" }} ART</time></small>{% endif %}
+          </div>
+          <div class="trader-activity-result">
+            {% if operation.sell %}
+              <strong class="trader-return {{ operation.sign }}">{% if operation.percent != None %}{{ operation.percent }}%{% elif operation.pnl != None %}Sin %{% else %}Sin PnL{% endif %}</strong>
+              {% if operation.pnl != None %}<small>{{ operation.pnl|es_ar_decimal:2 }} USDT netos de PnL</small>{% endif %}
+            {% else %}
+              <strong>{{ operation.gross|es_ar_decimal:2 }} USDT</strong>
+            {% endif %}
+          </div>
+        </li>
+      {% empty %}
+        <li>Sin operaciones ejecutadas.</li>
+      {% endfor %}
+    </ul>
+    <p class="trader-note">Últimos 10 éxitos registrados en el diario, de todos los Traders. PnL neto sobre costo FIFO cuando se conoce.</p>
+  {% endif %}
+</section>

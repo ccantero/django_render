@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.93
+doc_version: 1.1.94
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2026-12-31
@@ -8,6 +8,22 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2026-12-31 - 4.3.0 Portfolio position and operation activity
+
+- Staff portfolio lists confirmed and uncertain TRADING slots, approximate
+  same-scope unrealized return and actual fresh SELL evaluation disposition.
+  Unknown and stale inputs remain explicit. HOLD stays in inventory detail.
+- Last ten successful journal BUY/SELL settlements show Trader provenance,
+  reason and known FIFO realized return; unavailable history is independent
+  of portfolio availability. No order flow or external identity access changed.
+- Reader pin accepts raw v1 and v2 (BinanceBot PR #80). Deploy this reader
+  before the compatible producer; no schema, configuration or role changes.
+- Validation: 662 passed, 24 skipped; disposable PostgreSQL and browser
+  rendering unavailable in the local cloud workspace. Review GitHub CI
+  and the PostgreSQL history regression before authorized rollout.
+
+See [V2 Trader portfolio](V2_TRADER_PORTFOLIO.md).
 
 ## 2026-12-31 - 4.2.3 Trading V2 navigation
 

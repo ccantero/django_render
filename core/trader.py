@@ -242,6 +242,27 @@ def current(owner):
     return result
 
 
+def recent_operations():
+    """Staff-only bounded settlement read; not an agent-facing history API."""
+    stream, account = target()
+    with _journal().cursor() as cur:
+        cur.execute("""
+            SELECT type, trader_id, payload->'requested'->>'symbol',
+                   payload->'requested'->>'reason', payload->'outcome'->>'executed_at_end',
+                   payload->'outcome'->>'executed_quote_quantity',
+                   payload->'accounting_summary'->>'allocated_cost_usdt',
+                   payload->'accounting_summary'->>'realized_pnl_usdt',
+                   payload->'accounting_summary'->>'cost_status',
+                   payload->'accounting_summary'->>'fee_cost_status'
+            FROM v2.messages
+            WHERE stream_id=%s AND account_ref=%s
+              AND type IN ('BuyRequest', 'SellRequest') AND revision IS NOT NULL
+              AND payload->>'status'='SUCCESS'
+            ORDER BY seq DESC LIMIT 10
+        """, [stream, account])
+        return cur.fetchall()
+
+
 def next_operation(owner, previous):
     """One possible successor per terminal intent, even on different devices."""
     if previous and previous["status"] not in ("SUCCESS", "FAIL"):

@@ -320,6 +320,34 @@ class BuyJournal(TransactionTestCase):
         self.op = self.client.get(PAGE).context["request_id"]
         self.data = dict(request_id=self.op, symbol="ETHUSDT", quote_budget="10", confirm="yes")
 
+    def test_recent_successes_are_limited_and_isolated_from_other_accounts(self):
+        from core import trader
+        from core.trader_activity import recent_activity
+
+        payload = {
+            "status": "SUCCESS", "requested": {"symbol": "ETHUSDT", "reason": "take_profit_reached"},
+            "outcome": {"executed_quote_quantity": "10.5", "executed_at_end": "2026-12-31T12:00:00Z"},
+            "accounting_summary": {"allocated_cost_usdt": "10", "realized_pnl_usdt": "0.5",
+                                   "cost_status": "KNOWN", "fee_cost_status": "KNOWN"},
+        }
+        with connection.cursor() as cur:
+            for seq in range(10, 22):
+                cur.execute("""
+                    INSERT INTO v2.messages(stream_id,account_ref,seq,type,trader_id,operation_id,revision,payload)
+                    VALUES (%s,%s,%s,'SellRequest',%s,%s,3,%s::jsonb)
+                """, [STREAM, "fixture", seq, f"trader-{seq}", str(uuid4()), json.dumps(payload)])
+            for stream, account, seq, status in [
+                (STREAM, "other", 22, "SUCCESS"), (str(uuid4()), "fixture", 23, "SUCCESS"),
+                (STREAM, "fixture", 24, "PENDING"), (STREAM, "fixture", 25, "FAIL"),
+            ]:
+                cur.execute("""
+                    INSERT INTO v2.messages(stream_id,account_ref,seq,type,trader_id,operation_id,revision,payload)
+                    VALUES (%s,%s,%s,'SellRequest','not-visible',%s,3,%s::jsonb)
+                """, [stream, account, seq, str(uuid4()), json.dumps(payload | {"status": status})])
+        history = recent_activity(trader.recent_operations())
+        self.assertEqual([row["source"] for row in history], [f"trader-{seq}" for seq in range(21, 11, -1)])
+        self.assertEqual(history[0]["percent"], "+5,00")
+
     def drop_fixture(self):
         with connection.cursor() as cur:
             cur.execute("DROP SCHEMA v2 CASCADE")
