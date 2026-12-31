@@ -1,13 +1,16 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.0.2
+doc_version: 1.0.3
 schema_version: unknown
 runtime_min_version: 4.0.0
-last_verified_at: 2026-12-30
+last_verified_at: 2026-12-31
 source_repo: django_render
 ---
 
 # V2 Trader portfolio
+
+Staff and superusers can open **Portafolio V2** from the shared header next to
+**Control Tower**. On mobile, open the navigation menu to see both links.
 
 ## Read the bound portfolio
 

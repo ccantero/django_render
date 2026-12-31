@@ -38,6 +38,7 @@
 			<li><a class="nav-link" href="{% url 'dashboard_demo' %}">Demo Dashboard</a></li>
 			{% if request.user.is_staff or request.user.is_superuser %}
 				<li><a class="nav-link" href="{% url 'control_tower' %}">Control Tower</a></li>
+				<li><a class="nav-link" href="{% url 'trader_buy' %}">Portafolio V2</a></li>
 			{% endif %}
 			{% if request.user.is_authenticated %}
 				<li><a class="nav-link" href="{% url 'dust_dashboard' %}">Dust / Residuals</a></li>

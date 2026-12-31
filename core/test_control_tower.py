@@ -91,6 +91,26 @@ def test_view_staff_get_refresh_and_no_cache(client, django_user_model, monkeypa
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('user_fields', 'visible'), [
+    (None, False),
+    ({}, False),
+    ({'is_staff': True}, True),
+    ({'is_superuser': True}, True),
+], ids=['anonymous', 'member', 'staff', 'superuser'])
+def test_portfolio_link_in_shared_operator_menu(client, django_user_model, user_fields, visible):
+    if user_fields is not None:
+        client.force_login(django_user_model.objects.create_user('operator', **user_fields))
+
+    page = client.get(reverse('home'))
+    assert page.status_code == 200
+    navbar = page.content.split(b'id="navbar-menu"', 1)[1].split(b'</nav>', 1)[0]
+    portfolio = f'<a class="nav-link" href="{reverse("trader_buy")}">Portafolio V2</a>'.encode()
+    tower = f'<a class="nav-link" href="{reverse("control_tower")}">Control Tower</a>'.encode()
+    assert (tower in navbar) is visible
+    assert (portfolio in navbar) is visible
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize('role', ['is_staff', 'is_superuser'])
 def test_trading_pwa_links_to_control_tower_and_back(client, django_user_model, monkeypatch, sample, role, settings):
     monkeypatch.setattr(trader_views.trader_portfolio, 'read', lambda: {})
