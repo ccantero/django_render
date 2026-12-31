@@ -10,7 +10,9 @@ source_repo: django_render
 # V2 Trader portfolio
 
 Staff and superusers can open **Portafolio V2** from the shared header next to
-**Control Tower**. On mobile, open the navigation menu to see both links.
+**Control Tower**. The trading header provides both destinations and **Salir**.
+On mobile, open the navigation menu to see those actions. From the portfolio,
+use **Ver evidencia** in **Controles BUY** to open internal BUY evidence.
 
 ## Read the bound portfolio
 

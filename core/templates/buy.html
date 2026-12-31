@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "trading_base.html" %}
 {% load l10n static trader_numbers %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'core/css/trader.css' %}">
@@ -6,10 +6,7 @@
 {% block content %}
 <main class="trader">
   <header class="trader-header">
-    <div>
-      <a class="trader-back" href="{% url 'dashboard' %}">← Panel</a>
-      <h1>Portafolio V2</h1>
-    </div>
+    <h1>Portafolio V2</h1>
     <div class="trader-header-actions">
       <a class="btn trader-button" href="{% url 'control_tower' %}" lang="en">Control Tower</a>
       <a class="btn trader-button" href="{% url 'trader_buy' %}">Actualizar</a>
@@ -73,7 +70,6 @@
       {% elif portfolio.capital %}
         <p class="trader-note">{% if portfolio.accounting.request_metadata == "STALE" %}Cola desactualizada. El diario avanzó desde la captura.{% else %}Cola sin verificar.{% endif %}</p>
       {% endif %}
-      <p class="trader-note">Patrimonio total, PnL realizado y PnL no realizado · Sin datos</p>
     </section>
   {% endif %}
 

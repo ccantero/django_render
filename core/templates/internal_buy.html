@@ -1,8 +1,8 @@
-{% extends "base.html" %}
+{% extends "trading_base.html" %}
 {% load l10n trader_numbers %}
 {% block content %}
 <main class="mx-auto py-4" style="max-width:32rem;overflow-wrap:anywhere">
-  <a href="{% url 'dashboard' %}#control-seguro">Control seguro · PAUSE / RUN</a>
+  <a href="{% url 'trader_buy' %}">← Portafolio V2</a>
   <h1 class="h3 mt-3">Trader interno · BUY</h1>
   <p>BUY global solicitado · {% if global_buy %}{% if global_buy.is_paused %}PAUSE{% else %}RUN{% endif %} · {{ global_buy.updated_at|date:"c" }}{% else %}sin datos{% endif %}</p>
   <p>Solicitado · {{ state|default:"Sin configurar" }} {% if changed %}· {{ changed|date:"c" }}{% endif %}</p>
@@ -74,6 +74,5 @@
   {% else %}
     <p class="alert alert-warning">Sin evidencia vigente. {% if pending %}Aplicación pendiente o diario actualizado. Consultá o pedí evidencia nueva.{% elif invalid %}Evidencia vencida o inválida.{% else %}Control o diario no disponible.{% endif %} No avanzar.</p>
   {% endif %}
-  <a href="{% url 'trader_buy' %}">Portafolio y operaciones V2</a>
 </main>
 {% endblock %}
