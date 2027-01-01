@@ -1,13 +1,73 @@
 ---
 doc_id: changelog
-doc_version: 1.1.93
+doc_version: 1.1.98
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-31
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Check PostgreSQL server identity across mapped ports
+
+- Compare the scoped staff-activity connection with the disposable admin
+  connection's server-side address and port, not the client's published
+  endpoint. Keep explicit database and scoped role assertions and the existing
+  disposable connection guards.
+- Test direct and Docker-style mapped endpoints, including identity mismatch
+  rejection, in the regular suite. The guarded native staff-page acceptance
+  also passed with a distinct loopback TCP relay port; actual Docker acceptance
+  remains pending on a Docker-capable host. No production behavior changed.
+
+## 2027-01-01 - Keep native acceptance connections on the disposable endpoint
+
+- Rebuild the admin, portfolio-reader and scoped-journal fixture URLs from
+  the connected disposable endpoint and explicit credentials; never pass
+  through the original native DSN, its suffix or query options.
+- Exercise URI-query and keyword DSNs with parser-only regressions in the
+  ordinary test suite. Retain the opt-in guarded native PostgreSQL tests
+  and the Docker harness without changing production behavior.
+
+## 2027-01-01 - Correct reader pin and incomplete positions coverage
+
+- Pin the reviewed BinanceBot #80 commit
+  `6b333e682417bea3100babf2c06dc810b2dd551a` and use it in rollout links.
+- When capacity is unavailable, a missing or mismatched verified TRADING
+  count labels the positions fallback incomplete, even if no row is visible.
+  An independently verified zero TRADING count is not a verified slot count.
+- The opt-in canonical PostgreSQL test accepts a fresh native disposable
+  database through the pinned Bot's exact resource-identity guard in addition
+  to the existing Docker harness. Native tests require a separate fresh
+  cluster for each test; the creating harness owns teardown.
+
+## 2027-01-01 - Harden 4.3.0 activity before rollout
+
+- Expire selected SELL evidence independently and prefer the final fallback
+  precheck. Separate verified TRADING from missing-scope capacity and exclude
+  legacy verified HOLD-only reserves from the TRADING list.
+- Materialize the indexed last 512 journal records before finding up to ten
+  successes. Label incomplete history, partial executions, BUY reasons and
+  originally settled PnL; no new index, migration, or permission.
+- Native disposable PostgreSQL 16.2 with canonical migrations, scoped readers
+  and the staff page: 10,005 journal rows, 512 backward-index rows examined,
+  21 shared buffers, 3.384 ms measured query. Selected trade expiry verified.
+
+## 2026-12-31 - 4.3.0 Portfolio position and operation activity
+
+- Staff portfolio lists confirmed and uncertain TRADING slots, approximate
+  same-scope unrealized return and actual fresh SELL evaluation disposition.
+  Unknown and stale inputs remain explicit. HOLD stays in inventory detail.
+- Last ten successful journal BUY/SELL settlements show Trader provenance,
+  reason and known FIFO realized return; unavailable history is independent
+  of portfolio availability. No order flow or external identity access changed.
+- Reader pin accepts raw v1 and v2 (BinanceBot PR #80). Deploy this reader
+  before the compatible producer; no schema, configuration or role changes.
+- Validation: 662 passed, 24 skipped; disposable PostgreSQL and browser
+  rendering unavailable in the local cloud workspace. Review GitHub CI
+  and the PostgreSQL history regression before authorized rollout.
+
+See [V2 Trader portfolio](V2_TRADER_PORTFOLIO.md).
 
 ## 2026-12-31 - 4.2.3 Trading V2 navigation
 

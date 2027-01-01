@@ -96,3 +96,15 @@
 .trader-notice { border-inline-start: 3px solid #ba831d; padding-inline-start: .65rem; }
 .trader .alert { border-inline-start: 3px solid var(--action); padding: .55rem; margin: .55rem 0; }
 .trader .alert-warning, .trader .alert-danger { border-inline-start-color: #ba831d; }
+
+.trader-activity { padding: 0; list-style: none; margin: 0; }
+.trader-activity li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .7rem; padding: .65rem 0; border-top: 1px solid var(--line); }
+.trader-activity-main, .trader-activity-result { min-width: 0; }
+.trader-activity-result { text-align: end; font-variant-numeric: tabular-nums; }
+.trader-activity small { display: block; color: var(--muted); line-height: 1.35; }
+.trader-return.gain { color: #12734f; }
+.trader-return.loss { color: #a33131; }
+@media (prefers-color-scheme: dark) {
+  .trader-return.gain { color: #82e2b0; }
+  .trader-return.loss { color: #ffaaaa; }
+}

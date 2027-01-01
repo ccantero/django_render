@@ -242,6 +242,43 @@ def current(owner):
     return result
 
 
+_RECENT_OPERATIONS_SQL = """
+            WITH tail AS MATERIALIZED (
+                SELECT seq, type, trader_id, account_ref, revision,
+                       CASE WHEN type IN ('BuyRequest', 'SellRequest') THEN payload END AS payload
+                FROM v2.messages WHERE stream_id=%s ORDER BY seq DESC LIMIT 512
+            ), recent AS (
+                SELECT seq, type, trader_id, payload->'requested'->>'symbol' AS symbol,
+                       payload->'requested'->>'reason' AS reason,
+                       payload->'outcome'->>'executed_at_end' AS executed_at,
+                       payload->'outcome'->>'executed_quote_quantity' AS executed,
+                       payload->'accounting_summary'->>'allocated_cost_usdt' AS allocated,
+                       payload->'accounting_summary'->>'realized_pnl_usdt' AS pnl,
+                       payload->'accounting_summary'->>'cost_status' AS cost_status,
+                       payload->'accounting_summary'->>'fee_cost_status' AS fee_status,
+                       payload->'outcome'->>'execution_kind' AS execution_kind
+                FROM tail
+                WHERE account_ref=%s AND type IN ('BuyRequest', 'SellRequest')
+                  AND revision IS NOT NULL AND payload->>'status'='SUCCESS'
+                ORDER BY seq DESC LIMIT 10
+            )
+            SELECT type, trader_id, symbol, reason, executed_at, executed, allocated,
+                   pnl, cost_status, fee_status, execution_kind, coverage.tail_capped
+            FROM (SELECT count(*)=512 AS tail_capped FROM tail) coverage
+            LEFT JOIN recent ON true ORDER BY recent.seq DESC NULLS LAST
+        """
+
+
+def recent_operations():
+    """Staff-only settlement read, bounded by the indexed journal tail."""
+    stream, account = target()
+    with _journal().cursor() as cur:
+        cur.execute(_RECENT_OPERATIONS_SQL, [stream, account])
+        records = cur.fetchall()
+        rows = [row[:-1] for row in records if row[0] is not None]
+        return rows, bool(records and records[0][-1] and len(rows) < 10)
+
+
 def next_operation(owner, previous):
     """One possible successor per terminal intent, even on different devices."""
     if previous and previous["status"] not in ("SUCCESS", "FAIL"):

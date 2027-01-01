@@ -1,9 +1,9 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.0.3
+doc_version: 1.1.3
 schema_version: unknown
 runtime_min_version: 4.0.0
-last_verified_at: 2026-12-31
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
@@ -46,7 +46,7 @@ journal append advanced the request cut:
 
 ```json
 {
-  "schema_version": "2.1.0",
+  "schema_version": "2.2.0",
   "status": "DEGRADED",
   "reason": "partial_or_stale_evidence",
   "stream_id": "9e4a2d24-db28-4a8a-a364-25f0175fb11c",
@@ -67,7 +67,8 @@ journal append advanced the request cut:
     "economic_watermark": 5,
     "request_metadata": "STALE"
   },
-  "operational": {"status": "PARTIAL", "reason": null},
+  "operational": {"status": "PARTIAL", "reason": null,
+                  "sell_evidence": {"status": "UNAVAILABLE", "reason": "no_sell_evaluation"}},
   "balances": {"USDT": "120.00", "ETH": "0.125"},
   "capital": {
     "journal_usdt": "120.00",
@@ -148,18 +149,70 @@ verified holdings and balances entirely.
   marked accounting cut with cost coverage and explicit unknowns. Django
   should consume those fields without replaying the projection.
 
+## Current positions and latest operations (Django 4.3.0)
+
+**Posiciones actuales** lists the confirmed and uncertain capacity symbols
+from the canonical reader, including symbols omitted from holding detail
+with an explicitly unverified scope. Verified HOLD-only reservations from
+legacy reports are excluded from this TRADING card; the original capacity
+summary is not recalculated. If capacity is unavailable, the fallback lists
+only visible verified TRADING holdings. Compare their count with
+`holdings.trading_asset_count`: missing or unequal coverage is explicitly
+incomplete, including when all TRADING detail was omitted. A verified zero
+TRADING count is shown independently of the still-unverified slot count.
+Only the verified `TRADING` scope contributes its same-scope `(value_usdt -
+cost_basis_usdt) / cost_basis_usdt * 100` when the mark is usable and cost
+is complete and positive. If capacity is unavailable, evidenced TRADING
+quantities are shown as unverified capacity, not as confirmed slots. HOLD
+and residual inventory remain in the existing detailed position section.
+
+Raw publication v2 / live snapshot JSON 2.2.0 adds independent
+`operational.sell_evidence`. The compatible reader accepts raw v1 as well;
+missing, expired, invalid, omitted, or mismatched quantity evidence does
+not become a waiting state. Django displays the bot's finalized SELL
+decision, selected-trade decision only with independent freshness and
+matching economic cut, final precheck/blocker (including full fallback
+distinct from the original partial TP check), outcome and evaluation time. A journal advance labels the observation as the last
+evaluation, not a current queue assertion. Published SELL is not a fill.
+Django never calculates SL/TP from the displayed return. See
+[SELL evidence contract][sell-evidence].
+
+**Últimas operaciones** is a staff/superuser-only read of at most ten
+terminal SUCCESS BUY/SELL revisions, descending journal sequence, on the
+configured stream and account through the existing V2 journal connection
+and timeout. A materialized backward-index tail scans at most 512 journal
+rows; fewer than ten matches at the limit are labeled partial coverage,
+including zero matches. It is a separate read cut, not atomic with the
+portfolio.
+BUY shows executed gross quote, recorded reason and originating trader ID
+(internal and manual IDs have readable labels). Both show the recorded FULL
+or PARTIAL execution kind, or unknown. SELL shows its persisted reason, FIFO
+realized net PnL **as originally settled**, and percentage on allocated cost
+only when both accounting cost statuses are KNOWN and the allocated cost is
+positive. Subsequent corrections can change effective accounting and are not
+replayed by this history. Missing basis
+is explicit, not zero. Execution timestamps are Buenos Aires time.
+PENDING, UNKNOWN, FAIL and publication alone are not successful settlements.
+An unavailable history read does not invalidate the portfolio or manual
+controls. Neither the history nor other Traders' identities are added to
+the Bearer API.
+
 ## Owner rollout and read-only acceptance
 
-When the remote portfolio function is already available, upgrade the Django
-reader before the producer starts publishing scoped TRADING capacity. The
-pinned reader accepts earlier publications. An older reader can reject new
-records when TRADING capacity uncertainty exceeds whole-asset valuation
-uncertainty. Treat both releases as separately authorized operations. The
-initial enablement procedure below covers installations predating the remote
-portfolio function.
+When the remote portfolio function is already available, upgrade Django
+**before** the producer starts publishing raw v2 SELL evidence. The pinned
+reader accepts earlier raw v1 publications; the previous strict reader does
+not accept raw v2. Do not roll back to a V1-only reader while V2 remains
+published; first restore a verified V1 publication. No settings, grants or migrations are needed for this
+upgrade. First review CI in both repositories, then verify the exact reader
+pin against the accepted BinanceBot change and review the actual main SHAs
+before separately authorizing the deployments. On a squash merge, preserve
+the tested commit reachability or repin to the verified merged SHA before
+Django rollout. The initial enablement procedure below covers installations
+predating the remote portfolio function; it is not the upgrade procedure.
 
-1. Approve the exact BinanceBot merge SHA
-   `d897554ef2f844f13b13cee8a6a7ce6304b806e9` and the exact Django release
+1. Approve the actual BinanceBot main SHA corresponding to reader pin
+   `6b333e682417bea3100babf2c06dc810b2dd551a` (reviewed candidate, not deployment authorization) and the exact Django release
    commit that lands this PR on `main`. Use the PR's recorded head for review,
    then record and approve the actual merge or fast-forward SHA for Render.
    The guarded deployer requires the approved BinanceBot SHA to be the current
@@ -183,7 +236,7 @@ portfolio function.
    PAUSE effective throughout the authorized window. After the capacity gate
    passes, set `V2_REMOTE_PORTFOLIO_ENABLED=true` in the approved Worker
    EnvironmentFile and run the [guarded deployer][deploy] once. With approved
-   inputs run `bash scripts/run_all_steps.sh d897554ef2f844f13b13cee8a6a7ce6304b806e9`
+   inputs run `bash scripts/deploy.sh <approved-main-sha>`
    or use the trusted reviewed launcher path for an older checkout as described
    there. It applies pending V2 migrations, including `0005_portfolio_snapshot`,
    before starting the new Worker, checks inventory/readiness and confirms the
@@ -259,11 +312,13 @@ portfolio function.
    in the runtime runbook. Removing the optional feature does not require
    restoring database history.
 
-[postgres]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/VPS_POSTGRES_RUNBOOK.md
-[budget]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
-[deploy]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#deploy-an-approved-release
-[remote]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
-[snapshot]: https://github.com/ccantero/binancebot/blob/d897554ef2f844f13b13cee8a6a7ce6304b806e9/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
+[postgres]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/VPS_POSTGRES_RUNBOOK.md
+[budget]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
+[deploy]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#deploy-an-approved-release
+[remote]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+[snapshot]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
+
+[sell-evidence]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/DATA_CONTRACT.md#live-portfolio-snapshot-json-220
 
 ## Validation
 
