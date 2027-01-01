@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.97
+doc_version: 1.1.98
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2027-01-01
@@ -8,6 +8,17 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Check PostgreSQL server identity across mapped ports
+
+- Compare the scoped staff-activity connection with the disposable admin
+  connection's server-side address and port, not the client's published
+  endpoint. Keep explicit database and scoped role assertions and the existing
+  disposable connection guards.
+- Test direct and Docker-style mapped endpoints, including identity mismatch
+  rejection, in the regular suite. The guarded native staff-page acceptance
+  also passed with a distinct loopback TCP relay port; actual Docker acceptance
+  remains pending on a Docker-capable host. No production behavior changed.
 
 ## 2027-01-01 - Keep native acceptance connections on the disposable endpoint
 

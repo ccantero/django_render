@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import median, quantiles
 from time import monotonic, sleep
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -74,6 +74,33 @@ def test_fixture_database_url_rejects_non_disposable_endpoint(overrides):
     info = SimpleNamespace(**({"host": "127.0.0.1", "port": 15432, "dbname": "v2_disposable"} | overrides))
     with pytest.raises(ValueError, match="verified disposable endpoint required"):
         _fixture_database_url(SimpleNamespace(info=info), "activity_test", "fixture-password")
+
+
+def _assert_scoped_fixture_connection(admin, journal, user):
+    # Docker's published client endpoint is not PostgreSQL's server endpoint.
+    # Compare server-side identity on both connections, not libpq's host/port.
+    backend = admin.execute("SELECT host(inet_server_addr()), inet_server_port()").fetchone()
+    assert journal.execute(
+        "SELECT current_user, current_database(), host(inet_server_addr()), inet_server_port()"
+    ).fetchone() == (user, admin.info.dbname, *backend)
+
+
+@pytest.mark.parametrize("backend", [("127.0.0.1", 15432), ("172.18.0.2", 5432)])
+def test_scoped_fixture_connection_checks_server_endpoint(backend):
+    admin = Mock(info=SimpleNamespace(host="127.0.0.1", port=15432, dbname="portfolio_test"))
+    admin.execute.return_value.fetchone.return_value = backend
+    journal = Mock()
+    identity = ("activity_test", "portfolio_test", *backend)
+    journal.execute.return_value.fetchone.return_value = identity
+    # Same database and role; the Docker backend address/port can differ
+    # from the published loopback address/port used to connect.
+    _assert_scoped_fixture_connection(admin, journal, "activity_test")
+    for index, wrong in enumerate(("postgres", "other_database", "172.18.0.99", 6543)):
+        bad = list(identity)
+        bad[index] = wrong
+        journal.execute.return_value.fetchone.return_value = tuple(bad)
+        with pytest.raises(AssertionError):
+            _assert_scoped_fixture_connection(admin, journal, "activity_test")
 
 
 @pytest.fixture
@@ -506,9 +533,7 @@ def test_staff_activity_uses_raw_v2_and_bounded_canonical_journal(disposable_por
     admin.execute("ANALYZE v2.messages")
 
     with pg.connect(journal_url) as journal:
-        assert journal.execute(
-            "SELECT current_user, current_database(), host(inet_server_addr()), inet_server_port()"
-        ).fetchone() == ("activity_test", admin.info.dbname, admin.info.host, admin.info.port)
+        _assert_scoped_fixture_connection(admin, journal, "activity_test")
         plan = journal.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + trader._RECENT_OPERATIONS_SQL,
                                (STREAM, "fixture")).fetchone()[0][0]
         def nodes(node):
