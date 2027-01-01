@@ -1,9 +1,9 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.1.0
+doc_version: 1.1.1
 schema_version: unknown
 runtime_min_version: 4.0.0
-last_verified_at: 2026-12-31
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
@@ -197,7 +197,7 @@ Django rollout. The initial enablement procedure below covers installations
 predating the remote portfolio function; it is not the upgrade procedure.
 
 1. Approve the actual BinanceBot main SHA corresponding to reader pin
-   `fd994d18d284748f3561084bb30a88991dd3de9b` (reviewed candidate, not deployment authorization) and the exact Django release
+   `dc6171588956d411236f13b48745667dad95bf38` (reviewed candidate, not deployment authorization) and the exact Django release
    commit that lands this PR on `main`. Use the PR's recorded head for review,
    then record and approve the actual merge or fast-forward SHA for Render.
    The guarded deployer requires the approved BinanceBot SHA to be the current
@@ -297,13 +297,13 @@ predating the remote portfolio function; it is not the upgrade procedure.
    in the runtime runbook. Removing the optional feature does not require
    restoring database history.
 
-[postgres]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/VPS_POSTGRES_RUNBOOK.md
-[budget]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
-[deploy]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/RUNTIME.md#deploy-an-approved-release
-[remote]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
-[snapshot]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
+[postgres]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/VPS_POSTGRES_RUNBOOK.md
+[budget]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
+[deploy]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#deploy-an-approved-release
+[remote]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+[snapshot]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
 
-[sell-evidence]: https://github.com/ccantero/binancebot/blob/fd994d18d284748f3561084bb30a88991dd3de9b/docs/v2/DATA_CONTRACT.md#live-portfolio-snapshot-json-220
+[sell-evidence]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/DATA_CONTRACT.md#live-portfolio-snapshot-json-220
 
 ## Validation
 
