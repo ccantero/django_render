@@ -12,6 +12,7 @@ from statistics import median, quantiles
 from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import quote
 from uuid import uuid4
 
 import dj_database_url
@@ -25,14 +26,60 @@ from core.test_trader import (
 )
 from core.test_trader_portfolio import PORTFOLIO
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("RUN_V2_PORTFOLIO_POSTGRES") != "1",
-    reason="requires disposable PostgreSQL and optional portfolio installation",
-)
+
+def _fixture_database_url(admin, user, password):
+    """Use only the connected disposable endpoint and explicit credentials."""
+    info = admin.info
+    if (info.host != "127.0.0.1" or type(info.port) is not int
+            or not 1 <= info.port <= 65535 or info.port == 5432
+            or info.dbname not in ("v2_disposable", "portfolio_test")):
+        raise ValueError("verified disposable endpoint required")
+    return (f"postgresql://{quote(user, safe='')}:{quote(password, safe='')}"
+            f"@{info.host}:{info.port}/{info.dbname}")
+
+
+@pytest.mark.parametrize("native_dsn", [
+    "postgresql://127.0.0.1:15432/v2_disposable?user=v2_disposable&password=fixture@outside.invalid:25432/fixture",
+    "host=127.0.0.1 port=15432 dbname=v2_disposable user=v2_disposable password='fixture@outside.invalid:25432/fixture'",
+    "postgresql://placeholder@127.0.0.1:15432/v2_disposable?user=v2_disposable&password=fixture-secret",
+])
+def test_fixture_database_urls_keep_verified_endpoint_and_role(native_dsn):
+    # The default suite has psycopg2 (libpq); the optional reader uses psycopg3.
+    # Parsing a DSN alone does not open a socket.
+    from psycopg2.extensions import parse_dsn
+
+    params = parse_dsn(native_dsn)
+    admin = SimpleNamespace(info=SimpleNamespace(
+        host=params["host"], port=int(params["port"]), dbname=params["dbname"],
+        user=params["user"], password=params["password"], dsn=native_dsn))
+    assert (admin.info.host, admin.info.port, admin.info.dbname, admin.info.user) == (
+        "127.0.0.1", 15432, "v2_disposable", "v2_disposable")
+    for user, password in ((admin.info.user, admin.info.password),
+                           ("portfolio_reader", "reader%:/@?# +"),
+                           ("tower_test", "tower-fixture"),
+                           ("activity_test", "activity-fixture")):
+        url = _fixture_database_url(admin, user, password)
+        assert parse_dsn(url) == dict(host="127.0.0.1", port="15432",
+                                      dbname="v2_disposable", user=user, password=password)
+        parsed = dj_database_url.parse(url)
+        assert (parsed["HOST"], str(parsed["PORT"]), parsed["NAME"], parsed["USER"], parsed["PASSWORD"]) == (
+            "127.0.0.1", "15432", "v2_disposable", user, password)
+        assert not parsed.get("OPTIONS")
+
+
+@pytest.mark.parametrize("overrides", [
+    {"host": "outside.invalid"}, {"port": 5432}, {"port": 0}, {"dbname": "production"},
+])
+def test_fixture_database_url_rejects_non_disposable_endpoint(overrides):
+    info = SimpleNamespace(**({"host": "127.0.0.1", "port": 15432, "dbname": "v2_disposable"} | overrides))
+    with pytest.raises(ValueError, match="verified disposable endpoint required"):
+        _fixture_database_url(SimpleNamespace(info=info), "activity_test", "fixture-password")
 
 
 @pytest.fixture
 def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, request):
+    if os.environ.get("RUN_V2_PORTFOLIO_POSTGRES") != "1":
+        pytest.skip("requires disposable PostgreSQL and optional portfolio installation")
     service = trader_portfolio.canonical_reader()
     pg = service.psycopg
     from v2.online_portfolio import OnlinePortfolio, PortfolioObservation
@@ -57,14 +104,12 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
             # verifies loopback, role/database, run ID, cluster ID and socket.
             # The external harness owns cleanup; never reuse a seeded instance.
             from v2.development_db import connect_disposable
-            admin_url = native
             admin = connect_disposable(native)
             admin.rollback()
             admin.autocommit = True
             if admin.execute("SELECT 1 FROM pg_namespace WHERE nspname='v2'").fetchone() is not None:
                 admin.close()
                 raise RuntimeError("native disposable database must be empty")
-            server = f"{admin.info.host}:{admin.info.port}/{admin.info.dbname}"
         else:
             port = run("port", name, "5432/tcp").split(":")[-1]
             server = f"127.0.0.1:{port}/portfolio_test"
@@ -79,9 +124,12 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
                     if monotonic() >= deadline:
                         raise
                     sleep(.25)
-        reader_url = f"postgresql://portfolio_reader:{reader_password}@{server}"
-
         with closing(admin):
+            # Never pass through the input native DSN (or its suffix/options).
+            # The connected endpoint is verified by the native guard or is the
+            # fresh loopback Docker instance above. Rebuild even the admin URI.
+            admin_url = _fixture_database_url(admin, admin.info.user, admin.info.password)
+            reader_url = _fixture_database_url(admin, "portfolio_reader", reader_password)
             now = datetime.now(UTC)
             mark_at = (now - timedelta(seconds=20)).isoformat()
             pin = "1" * 64
@@ -375,7 +423,7 @@ def test_disposable_trader_publication_and_recovery(disposable_portfolio, monkey
 def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposable_portfolio, monkeypatch):
     from core import control_tower, trader
 
-    admin, _, service, _, now, admin_url = disposable_portfolio
+    admin, _, service, _, now, _ = disposable_portfolio
     pg = service.psycopg
     # Exercise the table from the pinned migration before checking legacy-schema fallback.
     admin.execute("INSERT INTO v2.operational_status VALUES (%s, 'worker', %s::jsonb)",
@@ -390,7 +438,7 @@ def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposab
         admin.execute(pg.sql.SQL("GRANT {} ({}) ON v2.messages TO tower_test").format(
             pg.sql.SQL(right), pg.sql.SQL(', ').join(map(pg.sql.Identifier, columns))))
     alias = connections["default"].settings_dict.copy() | dj_database_url.parse(
-        f"postgresql://tower_test:{password}@{admin_url.split('@', 1)[1]}")
+        _fixture_database_url(admin, "tower_test", password))
     monkeypatch.setitem(connections.databases, "v2", alias)
     read = control_tower._read_journal
     args = ('v2', control_tower._JOURNAL_SLOT, 6, read, STREAM, "fixture", True)
@@ -410,7 +458,7 @@ def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposab
 def test_staff_activity_uses_raw_v2_and_bounded_canonical_journal(disposable_portfolio, monkeypatch, record_property):
     from core import control_tower, trader
 
-    admin, _, service, _, now, admin_url = disposable_portfolio
+    admin, _, service, _, now, _ = disposable_portfolio
     pg = service.psycopg
     password = uuid4().hex
     admin.execute(pg.sql.SQL("CREATE ROLE activity_test LOGIN PASSWORD {}").format(pg.sql.Literal(password)))
@@ -418,7 +466,7 @@ def test_staff_activity_uses_raw_v2_and_bounded_canonical_journal(disposable_por
     admin.execute("GRANT SELECT (stream_id, account_ref, next_seq, accounting_rules_version) ON v2.streams TO activity_test")
     admin.execute(pg.sql.SQL("GRANT SELECT ({}) ON v2.messages TO activity_test").format(
         pg.sql.SQL(", ").join(map(pg.sql.Identifier, control_tower.READ_COLUMNS))))
-    journal_url = f"postgresql://activity_test:{password}@{admin_url.split('@', 1)[1]}"
+    journal_url = _fixture_database_url(admin, "activity_test", password)
     monkeypatch.setitem(connections.databases, "v2",
                         connections["default"].settings_dict.copy() | dj_database_url.parse(journal_url))
 
@@ -458,6 +506,9 @@ def test_staff_activity_uses_raw_v2_and_bounded_canonical_journal(disposable_por
     admin.execute("ANALYZE v2.messages")
 
     with pg.connect(journal_url) as journal:
+        assert journal.execute(
+            "SELECT current_user, current_database(), host(inet_server_addr()), inet_server_port()"
+        ).fetchone() == ("activity_test", admin.info.dbname, admin.info.host, admin.info.port)
         plan = journal.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + trader._RECENT_OPERATIONS_SQL,
                                (STREAM, "fixture")).fetchone()[0][0]
         def nodes(node):

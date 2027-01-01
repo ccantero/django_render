@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.96
+doc_version: 1.1.97
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2027-01-01
@@ -8,6 +8,15 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Keep native acceptance connections on the disposable endpoint
+
+- Rebuild the admin, portfolio-reader and scoped-journal fixture URLs from
+  the connected disposable endpoint and explicit credentials; never pass
+  through the original native DSN, its suffix or query options.
+- Exercise URI-query and keyword DSNs with parser-only regressions in the
+  ordinary test suite. Retain the opt-in guarded native PostgreSQL tests
+  and the Docker harness without changing production behavior.
 
 ## 2027-01-01 - Correct reader pin and incomplete positions coverage
 
