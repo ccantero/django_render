@@ -1,13 +1,17 @@
 ---
 doc_id: changelog
-doc_version: 1.1.93
+doc_version: 1.1.94
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-31
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Point agent docs at the shared contract
+
+The dashboard README and architecture notes now point at the shared data contract for accounting and read-model rules. Legacy inventory reads still use `position_lots`, and the V2 journal still owns V2 accounting. The data contract keeps the V2 sections and replaces the old dashboard prompt with a pointer to `AGENTS.md`. Application `VERSION` is unchanged.
 
 ## 2026-12-31 - 4.2.3 Trading V2 navigation
 
