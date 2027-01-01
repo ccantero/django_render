@@ -59,6 +59,16 @@ TELEGRAM_DELIVERY_TIMEOUT_SECONDS = env.int('TELEGRAM_DELIVERY_TIMEOUT_SECONDS',
 PORTFOLIO_STATUS_MAX_SNAPSHOTS = env.int('PORTFOLIO_STATUS_MAX_SNAPSHOTS', default=512)
 # Dedicated bearer secret for the read-only bot diagnostics API. Keep unset to disable access.
 BOT_DIAGNOSTICS_API_TOKEN = env.str('BOT_DIAGNOSTICS_API_TOKEN', default='')
+TRADER_API_TOKEN_DIGESTS = env.str('TRADER_API_TOKEN_DIGESTS', default='')
+
+# Explicitly pin the existing Worker timeline on the default connection.
+V2_STREAM_ID = env.str("V2_STREAM_ID", default="")
+V2_ACCOUNT_REF = env.str("V2_ACCOUNT_REF", default="")
+V2_PORTFOLIO_DATABASE_URL = env.str("V2_PORTFOLIO_DATABASE_URL", default="")
+V2_INITIAL_STATE_SHA256 = env.str("V2_INITIAL_STATE_SHA256", default="")
+V2_PORTFOLIO_MAX_POSITIONS = env.str("V2_PORTFOLIO_MAX_POSITIONS", default="")
+V2_PORTFOLIO_DUST_MIN_NOTIONAL_USDT = env.str("V2_PORTFOLIO_DUST_MIN_NOTIONAL_USDT", default="")
+V2_PORTFOLIO_MAX_AGE_SECONDS = env.str("V2_PORTFOLIO_MAX_AGE_SECONDS", default="120")
 
 # Optional Galeno PDF rate-limit identity. Unset keys on REMOTE_ADDR.
 # The only accepted value is CF-Connecting-IP. Any other value is ignored.
@@ -198,7 +208,42 @@ if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
         'options': '-c search_path=django,public'
     }
 
-# default='sqlite:////path-to-my/database.sqlite'
+def journal_options(options):
+    """Bound new connections and every statement, including status and retries."""
+    return {
+        **options,
+        "options": (options.get("options", "") + " -c statement_timeout=5000 -c lock_timeout=2000"
+                    " -c idle_in_transaction_session_timeout=4000 -c idle_session_timeout=15000").strip(),
+        "connect_timeout": 4, "tcp_user_timeout": 8000,
+        "keepalives": 1, "keepalives_idle": 5, "keepalives_interval": 2, "keepalives_count": 2,
+    }
+
+
+# Even a shared PostgreSQL target gets independent limits. Never change login,
+# session, migration or PAUSE connections. No fallback from an explicit DSN.
+if not RUNNING_TESTS:
+    explicit = env.str("V2_JOURNAL_DATABASE_URL", default="")
+    journal = (dj_database_url.config(env="V2_JOURNAL_DATABASE_URL") if explicit
+               else DATABASES["default"].copy())
+    if journal["ENGINE"] == "django.db.backends.postgresql":
+        journal["OPTIONS"] = journal_options(journal.get("OPTIONS", {}))
+        journal["CONN_MAX_AGE"] = 0
+        DATABASES["v2"] = journal
+    elif explicit:
+        raise ImproperlyConfigured("V2 journal requires PostgreSQL")
+
+if V2_PORTFOLIO_DATABASE_URL and not RUNNING_TESTS:
+    try:
+        portfolio_db = dj_database_url.parse(V2_PORTFOLIO_DATABASE_URL, conn_max_age=0)
+        if portfolio_db["ENGINE"] == "django.db.backends.postgresql" and portfolio_db.get("HOST"):
+            portfolio_db["OPTIONS"] = {
+                **journal_options(portfolio_db.get("OPTIONS", {})),
+                "options": "-c default_transaction_read_only=on -c statement_timeout=4000 -c lock_timeout=1000",
+                "connect_timeout": 3,
+            }
+            DATABASES["v2_portfolio"] = portfolio_db
+    except (ValueError, KeyError):
+        pass  # An invalid optional reader URL degrades only the portfolio surfaces.
 
 
 # Password validation

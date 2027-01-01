@@ -125,11 +125,11 @@ class BotControlStaffAccessTests(TestCase):
         self.assertEqual(status.json()["status"], "paused")
 
     def test_superuser_without_staff_flag_can_resume(self):
-        BotControl.objects.create(is_paused=True, reason="antes", updated_by=self.staff)
+        BotControl.objects.create(pk=1, is_paused=True, reason="antes", updated_by=self.staff)
         self.client.force_login(self.superuser)
         response = self.client.post(
             self.resume_url,
-            {"reason": "continuar"},
+            {"confirm": "yes", "reason": "continuar"},
             HTTP_ACCEPT="application/json",
         )
         self.assertEqual(response.status_code, 200)

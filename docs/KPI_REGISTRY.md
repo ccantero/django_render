@@ -1,13 +1,118 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.39
+doc_version: 1.0.63
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2026-12-30
 source_repo: binanceBot
 ---
 
 # KPI Registry
+
+## Control Tower diagnostics
+
+The operational status diagnostic exposes enabled and working evidence, with
+color and reason per capability. Worker and producer activity use UTC
+timestamps and per-invocation cycle counts. Request activity uses journal
+execution timestamps. The producer is the V2 runtime and the staff Django
+page consumes the latest evidence. Missing or stale evidence is unverified.
+These are health observations for operational review. [V2 operational contract](v2/DATA_CONTRACT.md#control-tower-operational-evidence-v1)
+
+## V2 mobile evidence
+
+The on-demand `V2_RUNTIME` version 2 reconciliation reports a completed Worker cycle
+(process-local count, UTC time), pending BUYs, unresolved BUYs and all-side
+SUBMITTING and UNKNOWN counts, outstanding BUY commitments and journal cash
+(decimal USDT), conservative free slots using current Scanner book quotes
+where available, with uncertain TRADING materiality and unresolved TRADING slots reserved,
+positive holdings and active lot counts at the economic anchor. Optional
+Spot free USDT is a separate signed observation with its own time. Missing
+evidence is unknown. The current-tip receipt expires within 60 seconds.
+Compare fresh cycles under the same approved release to check progress.
+These observations are neither an admission forecast nor a continuous
+availability metric.
+
+## Offline V2 T0 evidence diagnostics
+
+The bounded collector's per-asset `reconciliation` rows are evidence helpers:
+`balance_total` is the exact observed Spot quantity (null if absent),
+`net_execution_delta` is the signed unique-fill flow after per-asset commissions,
+and `unexplained_quantity` is their difference (null if the balance is absent).
+Units are the named asset. Status FUNDING_HISTORY_UNPROVEN explicitly prevents
+treating incomplete trade history as a full funding ledger or a cost/PnL claim.
+The producer is `v2.t0_collection`; consumers are the private collection receipt
+and source validator, with no V1/dashboard consumer. Nonzero residuals are
+retained without balancing adjustments. Actual account drift/order-fill
+inconsistencies independently block T0. Existing coverage pagination and
+stability vocabulary and formulas remain unchanged.
+
+`t0_diagnostics.stability` is an offline Diagnostic, not a performance KPI or
+activation authorization. Its producer is the existing V2 T0 evidence validator;
+consumers are the Binance-first candidate and accounting replay. It reports
+OBSERVED_STABLE for at least two distinct capture times whose complete free/locked
+vectors agree with T0, DRIFT for differing vectors, and INCONCLUSIVE for
+insufficient captures. It has no numerical unit. Malformed evidence is rejected,
+never zero-filled. `atomic` is always false; limitations retain NON_ATOMIC and
+UNOBSERVED_ACTIVITY_NOT_EXCLUDED. Historical pagination exhaustion and supplied
+coverage completeness are separate evidence claims, not a proof of exhaustive
+Binance history. The authoritative fields are in
+[the V2 contract](v2/DATA_CONTRACT.md); no V1/dashboard KPI formula changes.
+
+The private `scripts.v2_t0_fifo` report is an offline T0 diagnostic. For each
+positive non-USDT balance, `quantity_difference` is pinned Spot quantity minus
+surviving FIFO quantity for the replay described in the report, in the asset's
+units. Reviewed rows include `archive_quantity_difference_before_review` and
+the cited observation so the original archive-only difference stays visible.
+The absolute sum across
+assets is a mixed-unit diagnostic with no monetary interpretation. Exact
+quantity matches count zero differences. Reconciled positions also require
+consistent net flows and resolved archive chronology and debit evidence.
+Position basis is KNOWN for complete archive-supported cost, PARTIAL for a
+supported USDT subtotal with unresolved cost, and UNKNOWN for unsupported
+attribution or basis. Complete USDT cost is null in the latter two cases.
+Coverage remains scoped to the verified archive and the output is for T0 review.
+
+The optional `spot_order_history_comparison` is a private order-history
+diagnostic. `matched_orders` counts shared (symbol, order ID) identities and
+includes any matched rows counted in `inconsistent_orders`. `missing_orders`
+counts CSV identities absent from the verified archive. The missing rows
+identify whether their symbol was planned. Average-price differences smaller
+than one last displayed unit count as display precision. Per-asset order
+counts include each base or quote asset involved, so they are not additive.
+The producer is the offline FIFO command and the only consumer is its
+private review report. The diagnostic establishes neither physical fills nor
+acquisition basis.
+
+The private `scripts.v2_t0_sell_filters` report counts one disposition per
+positive non-USDT Spot balance. It applies the pinned USDT MARKET size
+envelope to free quantity rounded down to its common step, in base units.
+A size pass leaves notional unverified where the pinned filter requires a
+reference price absent from the archive. Missing or unsupported filters have
+their own disposition and leave quantity eligibility unresolved. The report
+is consumed during T0 review and carries no trading or ownership approval.
+
+Recommendation coverage counts, percentages, symbol distribution, and
+reason-code frequencies/co-occurrences are offline coverage diagnostics, not
+KPIs. They do not measure profitability, correctness, causality, ranking, or
+strategy quality and are isolated from runtime trading.
+Ambiguous recommendation IDs and excluded ambiguous records are coverage
+diagnostics only and must not be interpreted as recommendation quality.
+
+Offline evaluator counts, abstention, unavailable outcomes, and unsupported
+comparisons are descriptive diagnostics, not performance or accuracy KPIs.
+Ambiguous and inconsistent comparison counts are diagnostics only; no quality
+judgment or profitability interpretation is defined.
+
+## Attribution coverage diagnostics
+
+`attribution_coverage.json` is the canonical source for the experimental
+`attribution_coverage_category` diagnostic and its `unknown_count` helper.
+Categories include `missing_attribution_payload` when the persisted context
+does not contain usable attribution; no builder failure is inferred.
+Categories are mutually exclusive per eligible FILLED BUY; percentages use
+the total eligible BUY count as denominator. This is evidence completeness,
+not a strategy-quality KPI or counterfactual outcome measure. No dashboard
+copy is available in this repository; no paired registry update is required.
 
 This registry is the canonical naming and taxonomy reference for Binance Bot
 operational metrics. It documents existing bot-local observability surfaces and
@@ -64,12 +169,15 @@ Source family: bot-produced `bot.portfolio_snapshots` rows for dashboard
 Portfolio Status history. The shared contract is `docs/DATA_CONTRACT.md`;
 these registry rows only document the canonical metric names and
 do-not-confuse-with boundaries. Snapshot metadata also carries `free_usdt`
-using the existing BUY Capacity / Exposure canonical name.
+using the existing BUY Capacity / Exposure canonical name. Per-symbol
+valuation notes are observational read-model data for attribution only, not
+accounting truth or SELL coverage evidence.
 
 | Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `portfolio_equity_usdt` | KPI | Canonical account equity value for Portfolio Status history and 24h/7d/30d dashboard change calculations. | `free_usdt + open_value_usdt`, computed by the bot at snapshot time. | `bot.portfolio_snapshots.notes.portfolio_equity_usdt` on `source = "bot_cycle"` rows | Bot cycle snapshot producer | Django Portfolio Status after paired reader update | USDT | Row is unavailable when the field is missing, invalid, incomplete, or produced by `portfolio_sync_from_api`. Historical per-symbol-only rows are not backfilled. | open-position value | This is the only canonical equity field for Portfolio Status history; dashboard consumers must not infer it from `portfolio`. |
 | `open_value_usdt` | Helper metric | Open-position valuation component captured with a canonical bot-cycle portfolio snapshot. | Sum of positive known `quantity * current_price` values in the bot-cycle snapshot payload. | `bot.portfolio_snapshots.notes.open_value_usdt` on `source = "bot_cycle"` rows | Bot cycle snapshot producer | Dashboard Portfolio Status as supporting metadata after paired reader update | USDT | Row is unavailable for canonical equity if this field is missing, invalid, or produced by `portfolio_sync_from_api`. | account equity | Open-position value excludes free USDT and must not be labeled or substituted as equity. |
+| `symbol_value_usdt` | Diagnostic | Per-symbol valuation component captured with a canonical bot-cycle portfolio snapshot for future historical equity attribution. | `quantity * current_price` for each visible positive-value symbol in `notes.symbols`. | `bot.portfolio_snapshots.notes.symbols.<symbol>.value_usdt` on `source = "bot_cycle"` rows | Bot cycle snapshot producer | Future Django Portfolio Status attribution reader | USDT by symbol | Symbol attribution is unavailable when either compared snapshot lacks `notes.symbols`, the symbol entry is missing, or quantity/current price/value is invalid. Missing rows are not zero-filled or backfilled. | SELL coverage, realized PnL, accounting position value | Observational read model only. Does not replace `position_lots` and must not be used for SELL coverage. `portfolio_sync_from_api` snapshots are excluded. |
 
 ## Metric Naming Rules
 
@@ -85,6 +193,29 @@ using the existing BUY Capacity / Exposure canonical name.
   example `idle_free_capital_ratio` and `stagnant_slot_ratio`.
 - New bot-local JSON metrics must not be treated as dashboard/shared contracts
   until a contract task explicitly promotes them.
+
+## Experiment Attribution
+
+`experiment_outcome_summary` is the bot-local canonical summary emitted by
+`experiment_outcomes.json`: exact linked BUY counts, coverage, realized PnL,
+exit ratios, confidence, and conservative recommendation. Exit ratios and PnL
+statistics use resolved BUYs only; coverage is attributed BUYs divided by
+eligible BUYs. It is not counterfactual causality or a dashboard contract, and
+KEEP / REFINE / REVERT requires approved comparative evidence and human review.
+Medium/high confidence additionally requires zero open and zero unresolved
+BUYs; confidence is evidence completeness, not causal confidence.
+
+Source family: `buy_plan.context.buy_decision_attribution` in bot-local
+`bot.event_log`. These are decision diagnostics, not profitability KPIs,
+dashboard/shared-contract fields, or experiment conclusions.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `buy_decision_attribution` | Diagnostic | Versioned ranking-boundary attribution for one planned BUY. | Deterministic contract over `baseline_rank_one_symbol`, actual selected candidate, and experiment metadata available at planning time. | `buy_plan.context.buy_decision_attribution` | `BotRunner` + `BuyDecisionAttributionBuilder` | Future approved experiment evaluation | object | `null` when best-effort construction fails; never infers a later outcome. | realized BUY outcome or selected-before/selected-after counterfactual | Status: `implemented`, `experimental`. Bot-local event payload only. |
+| `buy_decision_attribution_status` | Diagnostic | State whether no ranking change occurred, order changed, or an adjusted rank-one symbol displaced the original rank-one symbol. | `NO_CHANGE`, `ORDER_CHANGED`, or `SELECTED_SYMBOL_CHANGED` from the attribution contract. | `buy_decision_attribution.attribution` | `BuyDecisionAttributionBuilder` | Future approved experiment evaluation | enum | Unavailable when the attribution object is null. | order/fill status, profitability, or proven BUY counterfactual | Status: `implemented`, `experimental`. `SELECTED_SYMBOL_CHANGED` is ranking-boundary only; normal BUY validation is not replayed. |
+| `selected_candidate_ranking_changed` | Diagnostic | Show whether the actual selected candidate's scanner rank changed after experiment adjustments. | `original_scanner_rank != final_rank` when both ranks are available. | `buy_decision_attribution.selected_candidate.ranking_changed` | `BuyDecisionAttributionBuilder` | Future approved experiment evaluation | boolean | `null` when either rank is unavailable. | direct penalty or proven BUY counterfactual | Status: `implemented`, `experimental`. An upward move can be indirect. |
+| `selected_candidate_directly_adjusted` | Diagnostic | Distinguish direct selected-candidate adjustment from indirect rank movement caused by other candidates. | `adjustment_source is not null`. | `buy_decision_attribution.selected_candidate.selected_candidate_directly_adjusted` | `BuyDecisionAttributionBuilder` | Future approved experiment evaluation | boolean | `false` when no selected-candidate adjustment source is recorded; unavailable with null attribution. | `selected_candidate_ranking_changed` | Status: `implemented`, `experimental`. |
+| `experiment_attribution_recommendation` | Diagnostic | Conservative evidence-status label for the active experiment. | `INSUFFICIENT_EVIDENCE` unless the analyzer has at least three exact linked realized BUY outcomes and no unresolved attributed outcomes; otherwise advisory `KEEP_CANDIDATE`. | `experiment_attribution.json` | Experiment Attribution Analysis | Daily Audit, Strategy Improvements, operator review | enum | Never a final production decision; missing or incomplete evidence is `INSUFFICIENT_EVIDENCE`. | automated strategy action or statistical significance | Status: `implemented`, `experimental`. No BUY/SELL/configuration behavior changes. |
 
 ## Django Sync Note
 
@@ -162,16 +293,24 @@ diagnostics.
 
 ## BUY Capacity / Exposure
 
+V2 portfolio capacity uses one confirmed slot per material TRADING asset.
+Capacity bounds include uncertain TRADING materiality independently of the
+whole-asset valuation. The existing same-symbol fields report compatibility
+exposure. The V2_RUNTIME receipt and Worker also account for unresolved
+TRADING reservations. Pending HOLD contributes to cash commitments and
+reserves zero slots. [Portfolio fields](v2/DATA_CONTRACT.md#portfolio-snapshot-json-130)
+· [Worker capacity contract](v2/DATA_CONTRACT.md#versioned-worker-trading-capacity)
+
 Source family: latest `bot_healthcheck.details`, `/buy_status` consumers, and
 position classification from portfolio projection.
 
 | Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `raw_positions_count` | Diagnostic | Count all positive-quantity portfolio rows visible to BUY diagnostics. | `count(portfolio rows where quantity > 0)` | `portfolio` projection | `BotRunner` healthcheck details | `/buy_status`, audit review | count | Missing details means unavailable. | `effective_positions_count` | Raw rows include dust and unknown value positions. |
-| `material_positions_count` | KPI | Count positions large enough to consume BUY capacity. | `count(quantity * current_price >= DUST_MIN_NOTIONAL_USDT)` | `portfolio` valuation projection | `PositionClassificationService`, `BotRunner` | `/buy_status`, capacity review | count | Unknown price rows are excluded here and counted separately. | `raw_positions_count` | Material count is part of effective capacity. |
+| `material_positions_count` | KPI | Count material portfolio inventory, including HOLD-only reserve inventory. | `count(quantity * current_price >= DUST_MIN_NOTIONAL_USDT)` | `portfolio` valuation projection | `PositionClassificationService`, `BotRunner` | `/buy_status`, capacity review | count | Unknown price rows are excluded here and counted separately. | `effective_positions_count` | Material HOLD-only inventory remains material but does not consume normal BUY capacity; active TRADING and generationless material inventory remain capacity-occupying. |
 | `dust_positions_count` | Diagnostic | Count low-value positive positions. | `count(0 < quantity * current_price < DUST_MIN_NOTIONAL_USDT)` | `portfolio` valuation projection | `PositionClassificationService`, `BotRunner` | `/buy_status`, dust review | count | Unknown price rows are not dust. | `material_positions_count` | Dust remains visible but does not consume BUY capacity. |
 | `unknown_value_positions_count` | Diagnostic | Count positive positions with unavailable valuation. | `count(quantity > 0 and current_price missing/null/non-positive)` | `portfolio` projection | `PositionClassificationService`, `BotRunner` | `/buy_status`, reconciliation review | count | Zero when all positive rows can be valued. | `dust_positions_count` | Unknown value positions conservatively consume BUY capacity. |
-| `effective_positions_count` | KPI | Current position count used by BUY max-position gate. | `material_positions_count + unknown_value_positions_count` | `bot_healthcheck.details` | `BotRunner` | `/buy_status`, Capital Velocity slot comparison | count | Missing details means unavailable. | `raw_positions_count` | Dust does not count against this value. |
+| `effective_positions_count` | KPI | Current capacity-occupying position count used by the BUY max-position gate. | `capacity_occupying_positions_count` | `bot_healthcheck.details` | `BotRunner` | `/buy_status`, Capital Velocity slot comparison | count | Missing details means unavailable. | `material_positions_count` | Dust does not count; HOLD-only material inventory is excluded, while unknown-value and genuinely generationless material inventory remain conservative blockers. |
 | `max_positions` | KPI | Configured BUY position capacity. | Runtime `MAX_POSITIONS` persisted in healthcheck details. | `bot_healthcheck.details` | `BotRunner` | `/buy_status`, Capital Velocity slot ratios | count | Slot ratios are unavailable when missing or zero. | exchange limits | This is bot policy capacity, not Binance account capacity. |
 | `remaining_buy_capacity` | KPI | Number of additional BUY slots currently available. | `max(0, max_positions - effective_positions_count)` | `bot_healthcheck.details` | `BotRunner` | `/buy_status`, operator review | count | Unavailable when capacity details are missing. | `available_slots` | Same semantics as slot availability, but current `/buy_status` scope. |
 | `free_usdt` | KPI | Free USDT available for BUY decisions, deployment analysis, or as the cash component of canonical snapshot equity. | Latest free USDT value; fallback may use USDT portfolio projection in reports, while `bot.portfolio_snapshots.notes.free_usdt` is direct balance-service evidence at bot-cycle snapshot time. | `bot_healthcheck.details.free_usdt`; `bot.portfolio_snapshots.notes.free_usdt`; fallback `portfolio` for some scripts | `BotRunner`; Capital Velocity loader | `/buy_status`, Capital Velocity, Django Portfolio Status after paired reader update | USDT | `None` when not available; ratios using it become unavailable, and snapshot rows without valid `free_usdt` are unavailable for canonical equity. | `known_open_plus_free_value_usdt` | Report source should be exposed when fallback is used. Free balance is not proof that all USDT is deployable under BUY capacity/sizing rules. |
@@ -186,15 +325,6 @@ position classification from portfolio projection.
 | `material_position_unrealized_pnl_usdt` | Diagnostic | Approximate current unrealized PnL shown beside each displayed material `/buy_status` position. | `(current_price - entry_price) * quantity` for each displayed material portfolio row | `portfolio` valuation projection | Django `/buy_status` formatter | `/buy_status` | USDT | Render `PnL unavailable` when entry price is missing, invalid, or non-positive, or when quantity/current price cannot be used. | realized PnL, lot-backed unrealized PnL | Display-only projection; does not read `position_lots`, does not affect BUY capacity, and only applies to material rows already shown. |
 | `material_position_unrealized_pnl_pct` | Diagnostic | Approximate current unrealized PnL percent shown beside each displayed material `/buy_status` position. | `((current_price - entry_price) / entry_price) * 100` for each displayed material portfolio row | `portfolio` valuation projection | Django `/buy_status` formatter | `/buy_status` | percent | Render `PnL unavailable` when entry price is missing, invalid, or non-positive, or when quantity/current price cannot be used. | realized PnL percent, lot-backed unrealized PnL percent | Display-only projection; two-decimal signed percentage for mobile readability. |
 | `dust_exposure_usdt` | Diagnostic | Current USDT value of dust portfolio exposure in BUY status. | `sum(quantity * current_price for dust positions)` | `portfolio` valuation projection in healthcheck details | `BotRunner` | `/buy_status`, dust review | USDT | Unknown valuation excluded. | `dust_open_capital_usdt` | Dust exposure is visible but not BUY-capacity blocking. |
-
-## Operational Health Diagnostics
-
-Source family: latest `bot_healthcheck.details`, dashboard health cards, and
-Telegram `/health` consumers.
-
-| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `disk_usage` | Diagnostic | Show VPS disk pressure for bot-owned operational storage. | Bot-produced payload with filesystem, total/used/free bytes, used percent, status, thresholds, and source. | `bot_healthcheck.details.disk_usage` | Bot healthcheck | Django dashboard, Telegram `/health` | bytes, percent, enum | Missing or malformed payload renders unavailable. | Django/Render host disk usage | Django must not measure VPS disk directly, call SSH, or label Django host disk as VPS health. |
 
 ## BUY Decision Analysis
 
@@ -399,6 +529,84 @@ cooldown diagnostics.
 | `normal_reentry` | Planned | Re-entry after generic SELL without loss/take-profit classification. | later BUY after generic SELL | `trade_operations` | Planned | Future churn review | count/class | Not currently emitted as a Capital Velocity class. | `possible_churn` | Status: `planned`. Planned taxonomy name only. |
 | `latest_cooldown_blockers` | Diagnostic | Latest BUY rejection caused by re-entry cooldown. | healthcheck latest BUY reason and cooldown fields | `bot_healthcheck.details` | `BotRunner`, `BuyService` | `/buy_status`, churn script, audit | enum/minutes | Missing when no cooldown rejection occurred. | observed churn | Runtime blocker, not historical reuse. |
 
+## BUY Entry Quality Analysis
+
+Source family: `analyze_buy_entry_quality.py` over FILLED BUY
+`trade_operations`, linkable FIFO `lot_closures`, later SELL metadata,
+same-symbol prior SELL operations, and persisted snapshot projection prices.
+These fields are bot-local operator observability and not dashboard/shared
+contract guarantees.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `buy_count` | KPI | Count FILLED non-manual BUY operations in the selected window. | `count(trade_operations where side=BUY and status=FILLED)` excluding manual/accounting rows | `trade_operations` | BUY Entry Quality Analysis | Daily audit bundle, operator review | count | Zero when no matching rows exist. | scanner candidate count | Status: `implemented`, `experimental`. Executed BUYs only. |
+| `gross_bought_usdt` | KPI | Approximate gross notional deployed by filled BUYs. | sum BUY `trade_operations.gross_quote` | `trade_operations.gross_quote` | BUY Entry Quality Analysis | Daily audit bundle, operator review | USDT | Missing notional contributes zero only when the persisted value is absent for that operation; limitation remains visible. | account equity | Status: `implemented`, `experimental`. Operation notional, not portfolio value. |
+| `average_entry_notional_usdt` | Diagnostic | Mean filled BUY notional. | average BUY `gross_quote` | `trade_operations.gross_quote` | BUY Entry Quality Analysis | Operator review | USDT | `None` when no BUY sample exists. | recommended BUY size | Status: `implemented`, `experimental`. Descriptive only. |
+| `median_entry_notional_usdt` | Diagnostic | Median filled BUY notional. | median BUY `gross_quote` | `trade_operations.gross_quote` | BUY Entry Quality Analysis | Operator review | USDT | `None` when no BUY sample exists. | average entry notional | Status: `implemented`, `experimental`. |
+| `realized_pnl_after_buy_usdt` | KPI | FIFO realized PnL later attributable to bought inventory when closure linkage exists. | sum linked `lot_closures.realized_pnl` for closures tied to the BUY lot/order evidence | `lot_closures` linked to `position_lots` and `trade_operations` | BUY Entry Quality Analysis | Operator review | USDT | `None` for BUY entries without linkable later closure evidence. | unrealized PnL after BUY | Status: `implemented`, `partial`, `experimental`. Closure linkage can be incomplete on historical rows. |
+| `average_realized_pnl_after_buy_usdt` | Diagnostic | Mean linked realized PnL per closed BUY entry. | average event-level `realized_pnl_after_buy_usdt` where available | Derived from linked closures | BUY Entry Quality Analysis | Operator review | USDT | `None` when no linked realized sample exists. | median realized PnL | Status: `implemented`, `experimental`. |
+| `median_realized_pnl_after_buy_usdt` | KPI | Median linked realized PnL per closed BUY entry. | median event-level `realized_pnl_after_buy_usdt` where available | Derived from linked closures | BUY Entry Quality Analysis | Operator review | USDT | `None` when no linked realized sample exists. | average realized PnL | Status: `implemented`, `experimental`. |
+| `stop_loss_after_buy_count` | KPI | Count BUY entries whose linkable later SELL metadata is stop-loss. | count BUY entries with linked later SELL `sell_reason=stop_loss_reached` | linked `lot_closures` plus SELL `trade_operations.raw_payload` | BUY Entry Quality Analysis | Operator review | count | Zero when no linked stop-loss evidence exists; unavailable reasons are counted separately. | stop-loss SELL count | Status: `implemented`, `experimental`. BUY-entry perspective, not all stops. |
+| `take_profit_after_buy_count` | Diagnostic | Count BUY entries whose linkable later SELL metadata is take-profit. | count BUY entries with linked later SELL `sell_reason=take_profit_reached` | linked closures plus SELL metadata | BUY Entry Quality Analysis | Operator review | count | Zero when no linked take-profit evidence exists. | take-profit cooldown blocker | Status: `implemented`, `experimental`. |
+| `time_based_exit_after_buy_count` | Diagnostic | Count BUY entries whose linkable later SELL metadata is an executed time-based exit. | count BUY entries with linked later SELL `sell_reason=time_based_exit_triggered`; dry-run `time_based_exit_candidate` diagnostics are excluded | linked closures plus SELL metadata | BUY Entry Quality Analysis | Operator review | count | Zero when no linked executed time-based exit evidence exists. | time-based exit candidate count | Status: `implemented`, `experimental`. Executed/linked perspective only. |
+| `sell_reason_unavailable_count` | Diagnostic | Count linked closures whose later SELL reason cannot be classified. | count BUY entries with linked later SELL operation but no detectable reason | linked SELL `trade_operations.raw_payload` | BUY Entry Quality Analysis | Operator review | count | Zero when every linked SELL reason is known or no linked SELL exists. | open BUY entries | Status: `implemented`, `experimental`. |
+| `post_buy_return_by_horizon_pct` | Diagnostic | Price return after each BUY at fixed horizons. | `(posterior_snapshot_price - entry_snapshot_price) / entry_snapshot_price * 100` for 15m/30m/60m/180m/24h | `bot.snapshots` or fallback `bot.portfolio_snapshots` projection prices | BUY Entry Quality Analysis | Operator review | percent | Horizon is `None` and counted incomplete when snapshot evidence is missing/stale. | realized PnL after BUY | Status: `implemented`, `experimental`. Price-only observation; no trade simulation. |
+| `same_symbol_reentry_delay_p90_minutes` | Diagnostic | Tail delay from prior same-symbol SELL to later BUY entry. | nearest-rank p90 over prior SELL -> BUY delays inside the configured re-entry window | `trade_operations.executed_at` | BUY Entry Quality Analysis | Operator review | minutes | `None` when no prior same-symbol SELL evidence exists. | global reuse p90 | Status: `implemented`, `experimental`. Temporal only; no exact capital lineage. |
+| `rapid_reentry_then_stop_loss_count` | KPI | Count rapid same-symbol re-entries that later link to stop-loss. | prior same-symbol SELL -> BUY delay <= configured rapid threshold and linked later SELL reason is stop-loss | `trade_operations`, linked `lot_closures` | BUY Entry Quality Analysis | Operator review | count | Zero when no matching linked evidence exists. | cooldown rejection count | Status: `implemented`, `experimental`. Historical executed pattern, not active blocker. |
+
+## Symbol Entry Quality Quarantine Analysis
+
+Source family: `analyze_symbol_entry_quality_quarantine.py` over existing BUY
+entry quality evidence from bot-owned tables or generated
+`buy_entry_quality.json` audit artifacts. These fields are bot-local
+observability and human-review labels only; they are not automatic quarantine,
+runtime BUY exclusions, scanner weights, cooldown settings, dashboard/shared
+contracts, or trading signals.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `entry_quality_score` | Diagnostic | Rank symbols for manual review by concentrated poor BUY entry evidence. | `stop_loss_after_buy_count*8 + negative_realized_pnl_abs*10 - positive_realized_pnl*6 + negative_median_realized_pnl_abs*20 - positive_median_realized_pnl*8 + negative_primary_horizon_return_abs*3 - positive_primary_horizon_return*2 - take_profit_after_buy_count*4`; low confidence halves the score. | Derived from BUY Entry Quality Analysis rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | score | Present for every classified symbol; score components expose the exact evidence contribution. | runtime priority score | Status: `implemented`, `experimental`. Sorting aid only; higher score means worse observed entry quality, and it does not affect scanner or BUY priority. |
+| `entry_quality_evidence_bucket` | Diagnostic | Separate symbol evidence into review buckets. | Classifier over sample sufficiency, realized PnL, median realized PnL, stop-loss ratio, take-profit evidence, and primary-horizon returns. | Derived from BUY Entry Quality Analysis rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | enum/string | Every symbol receives one bucket; insufficient samples are explicitly separated. | automatic quarantine state | Status: `implemented`, `experimental`. Values are `repeated_bad_symbols`, `insufficient_sample_symbols`, `symbols_with_mixed_evidence`, and `symbols_with_good_follow_through_but_bad_realized_exits`. |
+| `symbol_entry_quality_recommended_action` | Diagnostic | Human-review label for possible manual BUY exclusion or priority review. | Conservative classifier derived from `entry_quality_evidence_bucket` and evidence thresholds. | Derived from Symbol Entry Quality Quarantine Analysis rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | enum/string | `insufficient_evidence` when sample gates fail; `keep_observing` for mixed/no-clear evidence. | runtime config action | Status: `implemented`, `experimental`. Values are `candidate_for_buy_blocklist_review`, `candidate_for_reduced_priority_review`, `insufficient_evidence`, and `keep_observing`; none changes config. |
+| `confidence_level` | Helper metric | Expose whether the symbol sample is large enough to trust the review label. | `high` when buy count >= 8, linked realized count >= 5, total complete primary-horizon windows >= 12, and all primary horizons have evidence; `medium` when default sample gates pass with at least three complete windows across at least two horizons; otherwise `low`. | Derived from BUY count, linked realized BUY count, and primary-horizon complete windows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | enum/string | Low confidence makes low-sample symbols visibly low-confidence and halves the score. | prediction confidence | Status: `implemented`, `experimental`. Coarse sample/evidence label, not probability. |
+| `average_primary_horizon_return_pct` | Diagnostic | Summarize post-BUY price follow-through for quarantine review. | Average of available 15m, 60m, and 24h symbol-level average post-BUY returns. | BUY Entry Quality Analysis horizon rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | percent | `None` when all primary horizon windows are unavailable; missing horizons are not zero-filled. | realized PnL after BUY | Status: `implemented`, `experimental`. Price-only snapshot evidence. |
+| `stop_loss_after_buy_ratio` | Diagnostic | Share of a symbol's BUY entries later linked to stop-loss evidence. | `stop_loss_after_buy_count / buy_count * 100` | BUY Entry Quality Analysis per-symbol rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | percent | `None` only when buy count is zero; normally zero or positive for emitted symbols. | stop-loss frequency over all SELLs | Status: `implemented`, `experimental`. BUY-entry perspective only. |
+| `worst_symbols` | Diagnostic | Top-level text/JSON ranking for operator review. | Sort by recommendation severity, `entry_quality_score`, `confidence_level`, realized loss, and symbol. | Derived from Symbol Entry Quality Quarantine Analysis rows | Symbol Entry Quality Quarantine Analysis | Daily audit bundle, operator review | list/rank | Empty when no symbols are classified. | automatic blocklist | Status: `implemented`, `experimental`. Review ordering only; no runtime behavior changes. |
+
+## BUY Loss Attribution Analysis
+
+Source family: `analyze_buy_loss_attribution.py` over BUY Entry Quality
+internal outcome rows and bounded `bot.event_log` BUY/scanner diagnostics.
+These fields are bot-local experimental operator diagnostics only. They are
+not scanner policy, BUY/SELL policy, cooldown policy, dashboard/shared
+contracts, or trading signals.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `loss_attribution_drivers` | Diagnostic | Rank scanner/candidate buckets that explain the largest share of linked realized BUY losses. | `loss_share_pct*0.45 + linked_loss_count_share_pct*0.20 + negative_median_penalty*0.15 + stop_loss_ratio_pct*0.10 + evidence_confidence_weight*0.10`. | Derived from BUY Entry Quality outcomes plus event-log attribution buckets | BUY Loss Attribution Analysis | Daily audit bundle, operator review | score/list | Empty when no linked realized losses or no usable non-unavailable buckets exist. | strategy score, scanner score | Status: `implemented`, `experimental`. Ranking aid only; it does not alter scanner or BUY behavior. |
+| `scanner_linkage_confidence` | Helper metric | Show how confidently a BUY row or bucket was linked to scanner/candidate diagnostics. | Per-row confidence from exact/nearby BUY/scanner evidence; bucket confidence summarizes row confidence distribution. | `bot.event_log` BUY/scanner diagnostics near FILLED BUY execution time | BUY Loss Attribution Analysis | Daily audit bundle, operator review | enum/string | `unavailable` when no defensible diagnostic linkage exists. | prediction confidence | Status: `implemented`, `experimental`. Values are `high`, `medium`, `low`, and `unavailable`; not a probability. |
+| `scanner_evidence_completeness_pct` | Helper metric | Expose how many expected scanner/candidate attribution fields were available. | Available fields among tier, score, volatility, momentum, breakout, spread, 24h volume, fallback, and candidate rank divided by expected fields. | Linked event-log candidate/BUY diagnostics | BUY Loss Attribution Analysis | Daily audit bundle, operator review | percent | `0.00` when no scanner/candidate fields are linked; missing fields are not zero-filled. | data quality score | Status: `implemented`, `experimental`. Completeness describes evidence shape, not signal quality. |
+| `score_band` | Diagnostic | Group BUY outcomes by observed scanner score percentile bands. | Nearest-rank p25/p50/p75 over available linked candidate scores, then bucket into bottom 25, 25-50, 50-75, or top 25. | Linked event-log candidate score | BUY Loss Attribution Analysis | Daily audit bundle, operator review | enum/string | `unavailable` when score evidence is missing. | `entry_quality_score` | Status: `implemented`, `experimental`. Scanner score bucket, not quarantine score. |
+| `candidate_rank_bucket` | Diagnostic | Group BUY outcomes by selected candidate rank. | Rank 1, 2-5, 6-10, greater than 10, or unavailable. | `buy_plan`/BUY traversal diagnostics and healthcheck-compatible BUY context | BUY Loss Attribution Analysis | Daily audit bundle, operator review | enum/string | `unavailable` when selected rank is missing. | exchange fill rank | Status: `implemented`, `experimental`. Pre-execution scanner traversal rank only. |
+| `buy_loss_attribution_recommended_action` | Diagnostic | Observation-only review label for a loss attribution bucket. | Conservative classifier over linked realized sample count, realized PnL sign, and bucket family. | Derived from loss attribution bucket rows | BUY Loss Attribution Analysis | Daily audit bundle, operator review | enum/string | `insufficient_evidence` for low linked sample counts; `keep_observing` when no negative linked outcome is present. | runtime config action | Status: `implemented`, `experimental`. Values include `candidate_scanner_filter_review`, `candidate_symbol_blocklist_review`, `candidate_score_threshold_review`, `insufficient_evidence`, and `keep_observing`; none changes config. |
+
+## Strategy Improvement Proposal Analysis
+
+Source family: `propose_strategy_improvements.py` over generated daily audit
+JSON artifacts such as BUY Loss Attribution, BUY Entry Quality, Symbol Entry
+Quality Quarantine, Stop-loss Outcome, Historical Cooldown Outcome, Capital
+Velocity, Trapped Capital, and BUY Decision Analysis. These fields are
+bot-local advisory diagnostics only. They are not runtime strategy policy,
+configuration, trading signals, automatic tuning, dashboard/shared contracts,
+or predictions.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `strategy_improvement_recommendations` | Diagnostic | Prioritized list of human-review strategy experiment candidates. | Deterministic ranking by estimated impact, confidence, source-report count, category, and title. | Existing generated audit JSON artifacts | Strategy Improvement Proposal Analysis | Daily audit bundle, operator review | list/rank | Empty when available artifacts do not support an actionable advisory recommendation. | automatic strategy changes | Status: `implemented`, `experimental`. Advisory only; every item requires a separate human-approved task before policy/config changes. |
+| `strategy_improvement_confidence` | Helper metric | Coarse evidence confidence for a recommendation. | `high` when multiple source reports and sample/evidence gates agree; `medium` for moderate sample or multiple-source support; `low` for limited evidence; conflicting evidence caps high confidence at medium. | Recommendation source artifacts and extracted sample/completeness evidence | Strategy Improvement Proposal Analysis | Daily audit bundle, operator review | enum/string | Present for every recommendation; no recommendation is emitted when evidence is insufficient. | prediction probability | Status: `implemented`, `experimental`. Values are `low`, `medium`, and `high`; never a probability or expected PnL. |
+| `strategy_improvement_estimated_impact` | Helper metric | Prioritize operator attention among advisory candidates. | Conservative classifier over source-report count, sample size, negative realized PnL magnitude, and stagnant slot evidence. | Existing source report metrics | Strategy Improvement Proposal Analysis | Daily audit bundle, operator review | enum/string | Present for every recommendation. | forecasted profit impact | Status: `implemented`, `experimental`. Values are `low`, `medium`, and `high`; this is an ordering aid, not a prediction. |
+| `strategy_improvement_source_artifacts` | Diagnostic | Show which audit files support a recommendation. | File names for the source reports used by the recommendation extractor. | Existing files under one audit artifact directory | Strategy Improvement Proposal Analysis | Daily audit bundle, operator review | list/path names | Empty only for malformed future recommendations; current recommendations require at least one source artifact. | shared data contract source | Status: `implemented`, `experimental`. Missing artifacts produce warnings and do not fail the whole report. |
+
 ## Stop-loss Outcome Analysis
 
 Source family: `analyze_stop_loss_outcomes.py` over FILLED stop-loss
@@ -424,6 +632,11 @@ operator observability and not dashboard/shared contract guarantees.
 | `stop_loss_reentry_rate_pct` | KPI | Share of stop-loss exits followed by same-symbol re-entry. | `stop_loss_reentry_count / stop_loss_count * 100` | Derived from operations | Stop-loss Outcome Analysis | Operator review | percent | `None` when no stop-loss sample exists. | cooldown rejection rate | Historical executed re-entry, not active blocker. |
 | `stop_loss_reentry_delay_p90_minutes` | Diagnostic | Tail delay from stop-loss SELL to later same-symbol BUY. | nearest-rank p90 over re-entry delays | `trade_operations.executed_at` | Stop-loss Outcome Analysis | Operator review | minutes | `None` when no re-entry delay exists. | global reuse p90 | Same-symbol re-entry delay only. |
 | `stop_loss_reentry_win_rate_pct` | KPI | Share of completed post-re-entry trades with positive realized PnL. | `positive reentry trade PnL / completed reentry trades * 100` | later same-symbol SELL linked to `lot_closures` | Stop-loss Outcome Analysis | Operator review | percent | `None` when no later realized re-entry SELL evidence exists. | stop-loss win rate | Post-re-entry closed-trade quality only. |
+| `shadow_reentry_would_block_count` | Diagnostic | Count actual same-symbol BUYs a fixed stop-loss-specific shadow window would classify as blocked. | count paired actual BUYs where `delay_minutes < window_minutes`, independently for 90/180/360 | FILLED `trade_operations` | Prospective Re-entry Quality section | Daily Audit, operator review | count | Zero when no paired BUY meets the window; truncated input forces insufficient evidence. | live cooldown rejection count | Status: `implemented`, `experimental`. Hypothetical eligibility label only; it neither blocked nor simulates a BUY. |
+| `shadow_reentry_observed_net_pnl_usdt` | Diagnostic | Fee-normalized observed PnL of actual completed BUY generations carrying a shadow `would_block` label. | exact linked FIFO realized PnL minus quote-normalized BUY fee and proportionally allocated linked SELL fees | `position_lots`, `lot_closures`, FILLED `trade_operations.fee_amount_in_quote` | Prospective Re-entry Quality section | Daily Audit, operator review | USDT | `None` per re-entry when lineage is ambiguous/partial or fee normalization is unavailable; aggregate uses complete outcomes only and exposes coverage. | proven avoided loss or counterfactual strategy PnL | Status: `implemented`, `experimental`. It describes actual outcomes among labeled BUYs, not the outcome of suppressing them. |
+| `shadow_reentry_affected_exposure_usdt` | Diagnostic | Actual BUY gross quote associated with a shadow-blocked cohort. | sum actual paired BUY `gross_quote` per window | FILLED BUY `trade_operations` | Prospective Re-entry Quality section | Daily Audit, operator review | USDT | Zero for an empty cohort; truncation is disclosed. | saved/redeployed capital | Status: `implemented`, `experimental`. No unused-capital outcome or alternative deployment is inferred. |
+| `reentry_identity_coverage_pct` | Helper metric | Show how much operation identity evidence remains unambiguous after validation. | valid unique strategy operations / (valid unique + ambiguous identities + malformed rows) * 100 | bounded evaluator inputs | Prospective Re-entry Quality section | Evidence gate, operator review | percent | Zero when there is no identity evidence. | FIFO outcome coverage | Status: `implemented`, `experimental`; minimum evidence gate is 90%. |
+| `reentry_fee_normalized_outcome_coverage_pct` | Helper metric | Share of paired re-entries with complete exact FIFO lineage and valid normalized net PnL. | fee-normalized complete outcomes / paired re-entries * 100; gross-complete outcomes with unavailable normalized BUY or SELL fees are excluded | exact lot/generation/closure/operation linkage | Prospective Re-entry Quality section | Evidence gate, operator review | percent | Zero when no paired re-entry exists. | gross FIFO completion rate, win rate | Status: `implemented`, `experimental`; minimum evidence gate is 80%. Gross and fee-normalized completion counts are reported separately. |
 
 ## Dust / Residuals
 
@@ -524,7 +737,7 @@ Source family: `get_audit_events.py`, Trapped Capital holding-time buckets,
 | `normalized_fees` | KPI | Fees normalized for review. | aggregate fees when fill/operation data supports normalization | `trade_fills`, `trade_operations` | Audit events | Operator review | USDT or asset-specific | Unavailable when source data lacks fee evidence. | realized PnL | Fee treatment must be explicit. |
 | `win_rate` | KPI | Share of closed outcomes with positive PnL. | `wins / closed_count * 100` | `lot_closures` buckets | Trapped Capital, audit-style reports | Operator review | percent | `None` when no closed sample. | profitable symbols count | Depends on grouping window. |
 | `average_win_loss` | KPI | Average winning and losing realized PnL. | avg positive PnL and avg negative PnL | `lot_closures` | Planned/current bucket summaries | Operator review | USDT | `None` when side has no samples. | profit factor | Uses arithmetic averages. |
-| `profit_factor` | KPI | Gross wins divided by gross losses. | `sum(winning pnl) / abs(sum(losing pnl))` | `lot_closures` | Django Analytics | `/dashboard/analytics/` | ratio | `None` when no losses or no sample. | win rate | Status: `implemented`. Computed by `_calculate_performance_kpis` in `dashboard/dashboard_read_model.py` and shown on `/dashboard/analytics/`. |
+| `profit_factor` | KPI | Gross wins divided by gross losses. | `sum(winning pnl) / abs(sum(losing pnl))` | `lot_closures` | Planned | Future performance report | ratio | `None` when no losses or no sample. | win rate | Status: `planned`. Not currently a primary emitted field. |
 | `gross_deployed_capital_approximation` | Diagnostic | Approximate capital deployed through operations. | sum BUY gross quote or closed notional when available | `trade_operations.gross_quote`, closures | Audit/Trapped Capital | Operator review | USDT | Unavailable when notional evidence missing. | account equity | Approximation, not audited cashflow. |
 | `pnl_by_symbol` | KPI | Realized PnL grouped by symbol. | `sum(realized_pnl) group by symbol` | `lot_closures` | Audit-style reports | Operator review | USDT | Empty when no closures in window. | unrealized symbol PnL | Realized only. |
 | `pnl_by_day` | KPI | Realized PnL grouped by UTC calendar day. | `sum(lot_closures.realized_pnl)` grouped by linked operation `executed_at`, falling back to `created_at` only when execution time is null | `lot_closures.realized_pnl`, linked `trade_operations` timestamp | Django Analytics | Analytics, `/buy_status` current UTC day | USDT/day | Empty when no linked operation timestamps fall in the UTC day; closures without a linked operation timestamp remain in total/symbol PnL but not day grouping. | Daily Audit rolling previous-24h window; Binance "Today's PNL" | UTC interval is `[00:00, next 00:00)`. |
@@ -543,30 +756,12 @@ trading behavior.
 | `portfolio_status_open_value_usdt` | KPI | Current valued open-lot exposure. | Sum `open lot quantity * portfolio.current_price` for all positive open-lot symbols | `position_lots` quantity plus `portfolio` valuation | Django `/portfolio_status` | Telegram operators | USDT | Unavailable when any open-lot symbol lacks a usable current price or current projection timestamp. | `material_exposure_usdt` in BUY status | Lot-backed quantity rather than portfolio quantity; includes valued dust. Freshness uses the configured healthcheck stale threshold. |
 | `portfolio_status_unrealized_pnl_usdt` | KPI | Aggregate current unrealized PnL for material open lots. | Sum `current value - lot cost basis` | `position_lots` quantity/entry price plus `portfolio.current_price` | Django `/portfolio_status` | Telegram operators | USDT | Unavailable when any required current price or material lot entry price is missing/non-positive. | realized PnL | Projection valuation, not audited realization. |
 | `portfolio_status_unrealized_pnl_pct` | Diagnostic | Aggregate unrealized return on material lot cost basis. | `portfolio_status_unrealized_pnl_usdt / material cost basis * 100` | Same as aggregate unrealized PnL | Django `/portfolio_status` | Telegram operators | percent | Unavailable with incomplete cost basis; zero for an empty material portfolio. | per-position PnL percent | Cost-basis weighted aggregate. |
-| `portfolio_status_best_contributor` | Diagnostic | Material symbol with the highest current unrealized USDT PnL in the `Current unrealized contributors` section. | `max(symbol unrealized_pnl_usdt)` | Lot-backed symbol cost basis plus projection price | Django `/portfolio_status` | Telegram operators | symbol, USDT, percent | Unavailable when no complete material contributor exists. | realized `pnl_by_symbol`; 24h equity drivers | Current unrealized contribution only, not 24h movement attribution. |
-| `portfolio_status_worst_contributor` | Diagnostic | Material symbol with the lowest current unrealized USDT PnL in the `Current unrealized contributors` section. | `min(symbol unrealized_pnl_usdt)` | Lot-backed symbol cost basis plus projection price | Django `/portfolio_status` | Telegram operators | symbol, USDT, percent | Unavailable when no complete material contributor exists. | realized `pnl_by_symbol`; 24h equity drivers | Current unrealized contribution only, not 24h movement attribution. |
-| `portfolio_status_24h_equity_drivers` | Diagnostic | Reserved compact section for symbol-level valuation attribution for the 24h portfolio equity movement. | Currently unavailable in Django; future verified attribution would compare current per-symbol open-lot valuation with a verified persisted prior symbol valuation source and display `Open-position contribution` rather than `Explained`. | No verified Django read path for symbol-level 24h attribution is wired in the current implementation | Django `/portfolio_status` | Telegram operators | unavailable; future symbol, USDT, percent, contribution USDT | Current section renders `unavailable`. Missing evidence is not backfilled or inferred. | current unrealized contributors; realized PnL; SELL coverage; Binance account statement | Valuation attribution only. It does not infer SELL coverage, does not call Binance, does not mutate bot-owned tables, and may not explain free-USDT changes. |
-| `portfolio_status_24h_realized_driver` | Deprecated | Former realized symbol line from the old `/portfolio_status` PnL context. | Current UTC-day `sum(lot_closures.realized_pnl) group by symbol`, then choose the largest absolute non-zero symbol PnL for compact display. | `trade_operations` UTC operation timestamp window plus linked `lot_closures.realized_pnl` | Django `/portfolio_status` internal summary compatibility | None in current Telegram output | symbol, USDT | Unavailable when realized breakdown evidence cannot be read; renders `none` when the read succeeds but no contributor exists. | full realized PnL audit; Binance "Today's PNL"; historical 24h equity attribution | Not rendered in the current `/portfolio_status` message; current UTC realized PnL remains visible as `Realized PnL`. |
-| `portfolio_status_24h_unrealized_driver` | Deprecated | Former current open-position unrealized symbol line from the old `/portfolio_status` PnL context. | Select current material open-lot unrealized contributor from `position_lots` valued with `portfolio.current_price`; when reliable 24h change sign exists, prefer worst contributor for negative change and best contributor for positive change, otherwise largest absolute current contributor. | `position_lots` quantity/cost basis plus `portfolio.current_price` | Django `/portfolio_status` internal summary compatibility | None in current Telegram output | symbol, USDT | Unavailable when current valuation or material cost-basis evidence is incomplete. | exact historical 24h attribution; realized PnL; 24h equity drivers | Not rendered in the current `/portfolio_status` message; use `portfolio_status_best_contributor`, `portfolio_status_worst_contributor`, and `portfolio_status_24h_equity_drivers` instead. |
+| `portfolio_status_best_contributor` | Diagnostic | Material symbol with the highest current unrealized USDT PnL. | `max(symbol unrealized_pnl_usdt)` | Lot-backed symbol cost basis plus projection price | Django `/portfolio_status` | Telegram operators | symbol, USDT, percent | Unavailable when no complete material contributor exists. | realized `pnl_by_symbol` | Current unrealized contribution only. |
+| `portfolio_status_worst_contributor` | Diagnostic | Material symbol with the lowest current unrealized USDT PnL. | `min(symbol unrealized_pnl_usdt)` | Lot-backed symbol cost basis plus projection price | Django `/portfolio_status` | Telegram operators | symbol, USDT, percent | Unavailable when no complete material contributor exists. | realized `pnl_by_symbol` | Current unrealized contribution only. |
+| `portfolio_status_24h_realized_driver` | Diagnostic | Main realized symbol shown in `/portfolio_status` PnL context. | Current UTC-day `sum(lot_closures.realized_pnl) group by symbol`, then choose the largest absolute non-zero symbol PnL for compact display. | `trade_operations` UTC operation timestamp window plus linked `lot_closures.realized_pnl` | Django `/portfolio_status` | Telegram operators | symbol, USDT | Unavailable when realized breakdown evidence cannot be read; renders `none` when the read succeeds but no contributor exists. | full realized PnL audit; Binance "Today's PNL"; historical 24h equity attribution | Uses the same current UTC calendar-day rule as Analytics and `/buy_status`, not a rolling previous-24h or snapshot-delta attribution. |
+| `portfolio_status_24h_unrealized_driver` | Diagnostic | Current open-position unrealized symbol shown in `/portfolio_status` PnL context. | Select current material open-lot unrealized contributor from `position_lots` valued with `portfolio.current_price`; when reliable 24h change sign exists, prefer worst contributor for negative change and best contributor for positive change, otherwise largest absolute current contributor. | `position_lots` quantity/cost basis plus `portfolio.current_price` | Django `/portfolio_status` | Telegram operators | symbol, USDT | Unavailable when current valuation or material cost-basis evidence is incomplete. | exact historical 24h attribution; realized PnL | Current projection approximation only; it gives visible current context and does not explain free-USDT or open-value changes between snapshots. |
 | `portfolio_status_change_24h_7d_30d` | Diagnostic | Historical equity change for compact Telegram review. | Latest reliable canonical bot-cycle snapshot equity minus the closest reliable historical canonical bot-cycle snapshot inside the horizon tolerance window, with percentage over historical equity. Tolerances are 18-30h for 24h, 6-8d for 7d, and 28-32d for 30d. | `bot.portfolio_snapshots` rows with `source = "bot_cycle"` and `notes.portfolio_equity_usdt` only | Django `/portfolio_status` | Telegram operators | USDT and percent | Window is unavailable when the latest snapshot is stale, no historical snapshot exists inside the horizon tolerance window, the source is not `bot_cycle`, or `portfolio_equity_usdt` is missing, invalid, or non-positive. Missing history never becomes zero, interpolated, backfilled, inferred from `portfolio`, read from `portfolio_sync_from_api`, or replaced with `open_value_usdt`. | realized PnL; price-only return; open value | Status: `implemented` in Django consumer; paired bot registry synchronization still needs verification when that repository is available. |
 | `portfolio_status_equity_chart_7d_png` | Diagnostic | On-demand mobile chart of portfolio equity over the last seven days. | Render reliable 7-day canonical bot-cycle snapshot equity points as a PNG line chart | `bot.portfolio_snapshots` rows with `source = "bot_cycle"` and `notes.portfolio_equity_usdt` only | Django `/portfolio_status` chart renderer | Telegram operators; reusable by future transports | PNG bytes | Unavailable when fewer than two usable 7-day canonical bot-cycle points exist or rendering/sending fails; generated images are not persisted. `portfolio_sync_from_api` and `open_value_usdt` are not chart fallbacks. | historical change values | Transport-agnostic chart bytes; Telegram delivery is an adapter concern. |
-
-## Position generation mode
-
-Source family: read-only Django Telegram diagnostics over
-`bot.position_generations`, `bot.position_lots`, `bot.portfolio`, and the
-latest healthcheck material-symbol list. These rows describe operator
-diagnostics. They are not trading decisions, reconciliation results, or
-Binance Spot balances.
-
-| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `position_generation_mode` | Diagnostic | Show whether a material symbol's active generations are HOLD, TRADING, both, unknown, or inconsistent. | One active `HOLD` and no active TRADING phase is `HOLD`. One active TRADING phase (`OPEN`, `PARTIAL_PENDING`, `RUNNER`, `FULL_EXIT_PENDING`) and no active `HOLD` is `TRADING`. One of each is `HOLD + TRADING`. No active generation is `UNKNOWN (no generation)`. More than one active generation of the same kind, or a phase outside that set, is `INCONSISTENT`. `CLOSED` is excluded. `/position_modes` appends ` · unassigned qty` when positive open quantity has a null `generation_id`, a `CLOSED` generation, or a `generation_id` that is not on a `position_generations` row for that symbol. The phase word does not change. | `bot.position_generations.phase` for the symbol; unassigned qualifier from `bot.position_lots.quantity_open` and `generation_id`; material universe from latest `bot.bot_healthcheck.details` `position_classification.material_symbols` or `material_symbols` | Django `/position_modes` and `/position_mode` | Telegram operators | enum | Missing healthcheck classification is explicit and is not filled from portfolio. Stale classification is labeled stale and still shown. Database read errors, including permission denied, render a fixed unavailable reply. | SELL reason label "Holding"; PnL sign; portfolio quantity; diagnostics API `active_generation`; a mode for an unassigned lot | Status: `implemented` in Telegram only. The diagnostics API still reports active generation unavailable. Mode is not inferred from PnL, SELL events, or unassigned lots. The summary qualifier does not assign HOLD or TRADING to that quantity. Take-profit, stop-loss, and trailing percent are bot environment settings and render `N/A`. |
-| `position_generation_open_qty` | Diagnostic | Positive open FIFO quantity attributed to one generation. | Sum of `position_lots.quantity_open` where `quantity_open > 0` and `generation_id` matches the generation | `bot.position_lots.quantity_open` and `generation_id` | Django `/position_mode` | Telegram operators | base quantity | Zero when the generation has no positive open lots. Lots with null `generation_id` are excluded here. | portfolio quantity; Binance Spot balance | Status: `implemented`. Null `generation_id` is valid and is reported separately as generationless (unassigned), not as this metric. |
-| `position_generationless_open_qty` | Diagnostic | Positive open FIFO quantity with no generation assignment. | Sum of `position_lots.quantity_open` where `quantity_open > 0` and `generation_id` is null | `bot.position_lots` | Django `/position_mode` | Telegram operators | base quantity | Zero when every positive open lot has a generation id. | active generation quantity; an error or drift by itself | Status: `implemented`. Generationless lots are a documented state. One-time adoption covered only BNBUSDT and TRXUSDT. A symbol whose open lots are all generationless stays `UNKNOWN (no generation)`. |
-| `position_generation_closed_open_qty` | Diagnostic | Positive open FIFO quantity linked to a `CLOSED` generation for the symbol. | Sum of `position_lots.quantity_open` where `quantity_open > 0` and `generation_id` matches a `CLOSED` `position_generations` row for that symbol | `bot.position_lots` and `bot.position_generations.phase` | Django `/position_mode`; `/position_modes` uses the same association only as the ` · unassigned qty` flag | Telegram operators | base quantity | Zero when no positive open lot points at a closed generation. | active generation quantity; generationless quantity; an accounting repair | Status: `implemented`. Reported on its own line. It does not change the phase mode. |
-| `position_generation_missing_open_qty` | Diagnostic | Positive open FIFO quantity whose `generation_id` is not on a `position_generations` row for the symbol. | Sum of `position_lots.quantity_open` where `quantity_open > 0`, `generation_id` is not null, and that id is absent from the symbol's `position_generations` rows | `bot.position_lots.generation_id` compared with `bot.position_generations.generation_id` for the same symbol | Django `/position_mode`; `/position_modes` uses the same association only as the ` · unassigned qty` flag | Telegram operators | base quantity | Zero when every non-null open-lot generation id exists on that symbol. Null `generation_id` is generationless, not missing. | generationless quantity; a generation that exists for another symbol but is still absent here | Status: `implemented`. Reported on its own line. It does not change the phase mode. |
-| `position_generation_inventory_consistency` | Diagnostic | Compare open-lot quantity with portfolio quantity for one symbol. | `MATCH` when open-lot quantity equals portfolio quantity. `MISMATCH` also shows open-lot quantity minus portfolio quantity. `UNKNOWN` when portfolio quantity cannot be read. Closed-generation, missing-generation, and generationless quantities are separate lines and do not flip `MATCH` by themselves. | Separate reads of `position_lots.quantity_open` and `portfolio.quantity` | Django `/position_mode` | Telegram operators | enum | `UNKNOWN` when the portfolio row or quantity is missing. Read errors replace the whole reply with the fixed unavailable message. | bot reconciliation; Binance Spot balance; `quantity_drift_count`; proof that every open lot belongs to an active generation | Status: `implemented`. The reply says the comparison only uses these aggregate quantities from separate reads and does not prove accounting integrity or the Binance balance. Estimated value uses `portfolio.current_price` only as a display product. |
 
 ## Planned Governance
 
@@ -580,3 +775,28 @@ Before adding new KPI output:
 5. State whether output is bot-local only or a shared/dashboard contract.
 6. Prefer backward-compatible additions over renaming or removing existing
    output fields.
+
+## Project Economics / Cost-Benefit
+
+This is a planned project-level KPI family, not a replacement for Trading
+P&L, Performance/PnL, Capital Velocity, Slot Efficiency, or other existing
+trading-performance metrics. It is not implemented or a dashboard/shared
+contract.
+
+| Canonical name | Category | Purpose | Formula | Source of truth | Current producer | Current consumers | Units | Null/unavailable behavior | Do not confuse with | Notes / caveats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `project_economics_cost_benefit` | KPI | Planned project-level return after external capital flows and operating costs. | Deferred until timing, valuation, fee treatment, and capital-base definitions are approved. | Future explicit external cash-flow and operating-cost records plus current account/portfolio value | Planned | Future operator review/dashboard after contract approval | USDT, percent, or configured reporting currency | Unavailable until source records and conversion evidence exist; never infer from trading operations alone. | trading P&L, realized PnL, capital efficiency, account equity | Distinguish contributions from expenses, configure shared-cost attribution, and avoid subtracting fees already included in the selected trading-return source. |
+
+Potential planned outputs include total capital contributed, net external capital
+flows, current portfolio/account value, trading return, cumulative external
+operating costs, net economic result after operating costs, ROI on contributed
+capital, recurring monthly operating cost, and economic break-even return.
+Payback period and rigorous cash-flow-aware returns remain later options. No
+metric is implemented or implies profitability.
+## Capital release/redeployment diagnostic
+
+Evidence-status counts, released-capital fields, and redeployment delays from
+this analyzer are experimental diagnostics, not production KPIs or executable
+BUY selections. Schema 1.0 can currently produce only `OPPORTUNITY_ONLY`,
+`NO_REDEPLOYMENT_EVIDENCE`, and `INSUFFICIENT_EVIDENCE`; observed and
+replay-supported statuses are reserved until canonical persisted evidence exists.

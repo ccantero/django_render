@@ -1,9 +1,9 @@
 ---
 doc_id: readme
-doc_version: 1.1.59
+doc_version: 1.1.64
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-19
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
@@ -18,6 +18,9 @@ The dashboard is a **consumer/operator UI**. It must not execute trading logic, 
 ## Current Scope
 
 - Authenticated dashboard overview
+- [V2 portfolio and mobile trading](docs/V2_TRADER_PORTFOLIO.md) for staff and superusers, with confirmed manual BUY and discretionary TRADING SELL. External Traders can read the bound portfolio through their existing Bearer credential.
+- [Django read models](docs/DASHBOARD_READ_MODELS.md) for dashboard-specific evidence and legacy Telegram diagnostics.
+- [V2 Trader HTTP API](docs/AGENT_TRADING_API.md) for credential-scoped BUY and discretionary TRADING SELL requests, durable retries, and journal evidence.
 - Pause and resume requests from the dashboard. They record only the desired `core_botcontrol` state, require confirmation on every pause request, and keep an HTML browser on the dashboard. A failed browser request is not sent again automatically. They do not confirm that the bot applied the request.
 - Compact operator console homepage with Bot Health, Disk Usage, Inventory Integrity, and Performance Snapshot cards
 - Valuation consistency between `bot.portfolio` projection value and open `bot.position_lots` accounting value
@@ -66,7 +69,8 @@ Binance Bot project
 Django Dashboard project
   reads bot.* tables
   displays operational state
-  creates PENDING manual correction requests only
+  creates PENDING manual correction requests
+  publishes confirmed PENDING V2 BuyRequest revisions and reads outcomes
   never applies corrections directly
 ```
 
@@ -76,7 +80,9 @@ The dashboard and bot are separate projects and share only the database.
 
 ## Critical Rules
 
-Accounting source of truth, projection rules, fee and PnL grouping, SELL coverage, exit status, BUY cooldown visibility, and manual-correction write boundaries are defined in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md). Exit-status read rules are in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md) section 7.8 (lines 2083–2107). Known SELL reason presentation rules are in [`docs/DESIGN.md`](docs/DESIGN.md#operator-guidance) (lines 437–450). Read the contract before changing dashboard models or queries.
+- Legacy inventory reads use `position_lots`. The V2 journal owns V2 accounting.
+
+Accounting source of truth, projection rules, fee and PnL grouping, SELL coverage, exit status, BUY cooldown visibility, and manual-correction write boundaries are defined in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md). Exit-status read rules are in [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md) section 7.8 (lines 2541–2657). Known SELL reason presentation rules are in [`docs/DESIGN.md`](docs/DESIGN.md#operator-guidance) (lines 438–451). Read the contract before changing dashboard models or queries.
 
 ## Read-only Bot Diagnostics API (PoC)
 
@@ -659,16 +665,15 @@ The endpoint returns `{"status":"ok"}` when the Django web process is reachable.
 ### Deployed application version
 
 The running app version is separate from the `doc_version` headers in this
-repository. The only app-version source is the root `VERSION` file, which
-contains SemVer 3.2.1 core `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
+repository. The root `VERSION` file defines the app version using the
+SemVer core format `MAJOR.MINOR.PATCH`. The initial value is `1.0.0`:
 there was no canonical app version or git tag before that file, the app is
 already in production, and the per-document `doc_version` numbers are not an
 app release sequence.
 
 `1.0.0` is the initial baseline. The MAJOR, MINOR, and PATCH rules below apply
 to behavior changes after that baseline. Introducing `VERSION`, and correcting
-the timestamp so it is only an explicit value, stay on `1.0.0`. The current
-file is `3.2.1`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive. `3.2.1` keeps each Valores usados row on one line, with the name on the left and the quote on the right, and removes the quote date and provider name from that block.
+the timestamp so it is only an explicit value, stay on `1.0.0`. `1.1.0` added the dashboard pause/resume request flow. `2.0.0` is a MAJOR bump because every pause POST now requires confirmation, including JSON clients that `1.0.0` and `1.1.0` accepted without it. The success JSON object is unchanged. `2.1.0` adds read-only Telegram `/position_modes` and `/position_mode`. `3.0.0` requires a staff or superuser session for `/bot/stop/`, `/bot/resume/`, and `/bot/status/`. Anonymous clients of those routes still redirect to login. A signed-in user who is neither staff nor superuser receives HTTP 403 and no control row is written. The same release closes anonymous access to `/api/profiles/`. `3.1.0` follows the operating-system color scheme, with dark as the default, and keeps the public calculator PWA manifest on those dark colors. `3.2.0` clarifies the public UVA calculator: one results card, es-AR amounts, the blue quote with date and source, and no invented figure when a rate is missing or not positive. `3.2.1` keeps each Valores usados row on one line, with the name on the left and the quote on the right, and removes the quote date and provider name from that block.
 
 Render sets `RENDER_GIT_COMMIT` at build and runtime
 ([default environment variables](https://render.com/docs/environment-variables)).
@@ -783,7 +788,7 @@ state and markdown contracts.
 - Dashboard must require login.
 - Manual correction request creation is staff/superuser-only.
 - State-changing actions must be POST-only and CSRF-protected.
-- Pause and resume stay POST-only and CSRF-protected, and status stays GET. All three require a staff or superuser session. Anonymous requests redirect to login. A signed-in user who is neither receives HTTP 403 and no control row is written. Every pause POST requires confirmation: HTML sends `confirm=yes`, and JSON sends that field or `{"confirm":"yes"}` / `{"confirm":true}`. An unconfirmed HTML pause redirects back with an error and does not write. An unconfirmed JSON pause returns HTTP 400 `{"error":"confirmation_required","detail":"..."}` and does not write. Resume does not require confirmation. An HTML post (`Accept` includes `text/html` ahead of `application/json`) redirects to a safe same-origin `next` or `Referer`, or `/dashboard/#control-seguro`, and shows "Pausa solicitada" or "Reanudación solicitada". `Accept: application/json`, `*/*`, or a missing Accept still returns the same JSON object (`is_paused`, `status`, `updated_at`, `updated_by`, `reason`) after a confirmed pause or any resume. No Telegram handler, script, or other module in this repository called `/bot/stop/`, `/bot/resume/`, or `/bot/status/`, so there is no compatibility exception. The row is the desired state only. With JavaScript, a failed or aborted response is not submitted again: the card shows "Resultado incierto", re-reads `GET /bot/status/`, and posts again only if the operator uses "Reintentar el pedido". Without JavaScript, the form posts once and the browser follows the redirect.
+- Pause and resume stay POST-only and CSRF-protected, and status stays GET. All three require a staff or superuser session. Anonymous requests redirect to login. A signed-in user who is neither receives HTTP 403 and no control row is written. Both PAUSE and RUN POSTs require confirmation. Forms send `confirm=yes`. JSON accepts `{"confirm":"yes"}` or `{"confirm":true}`. Missing or invalid confirmation preserves the requested state. HTML redirects with an error, and JSON returns HTTP 400 with `error: confirmation_required`. An HTML post (`Accept` includes `text/html` ahead of `application/json`) redirects to a safe same-origin `next` or `Referer`, or `/dashboard/#control-seguro`, and shows "Pausa solicitada" or "Reanudación solicitada". `Accept: application/json`, `*/*`, or a missing Accept still returns the same JSON object (`is_paused`, `status`, `updated_at`, `updated_by`, `reason`) after a confirmed PAUSE or RUN. No Telegram handler, script, or other module in this repository called `/bot/stop/`, `/bot/resume/`, or `/bot/status/`, so there is no compatibility exception. The row is the desired state only. With JavaScript, a failed or aborted response is not submitted again: the card shows "Resultado incierto", re-reads `GET /bot/status/`, and posts again only if the operator uses "Reintentar el pedido". Without JavaScript, the form posts once and the browser follows the redirect.
 - `/api/profiles/` denies anonymous list, retrieve, create, update, and delete. Creating a profile is staff or superuser only and runs `AUTH_PASSWORD_VALIDATORS`. A non-staff user can list and retrieve only their own profile; another profile returns HTTP 404. Staff and superuser can list every profile. An authenticated user can change only their own profile.
 - Public Galeno form pages stay public. Each PDF POST is counted by the existing database rate-limit table with scope `galeno_pdf`: 20 posts per 10 minutes. The default identity is `REMOTE_ADDR`. Set `GALENO_CLIENT_IP_HEADER` to `CF-Connecting-IP` to use that header when it is a valid IP address; a missing or invalid header, or any other configured name, falls back to `REMOTE_ADDR`. A missing `REMOTE_ADDR` returns HTTP 429 and no PDF. Over the limit also returns HTTP 429 and no PDF. DNI values must be 7 or 8 ASCII digits after dots are removed. Diagnóstico and prestación accept at most 500 characters. Invalid input returns HTTP 400. The download name uses the normalized digits and Django's content-disposition helper. Submitted form values are not logged. Whether the configured header distinguishes clients behind the deployment proxy is NEEDS_RUNTIME_VERIFICATION.
 - Public/demo views must never expose sensitive data.

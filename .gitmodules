@@ -1,0 +1,3 @@
+[submodule "binancebot"]
+	path = vendor/binancebot
+	url = https://github.com/ccantero/binancebot.git

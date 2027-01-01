@@ -1,11 +1,296 @@
 ---
 doc_id: data-contract
-doc_version: 1.0.67
+doc_version: 1.0.111
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-13
+last_verified_at: 2027-01-01
 source_repo: binanceBot
 ---
+
+> **Legacy V1 reference.** The current V2 [persisted data contract](v2/DATA_CONTRACT.md) has
+> authority for V2. The retained material below documents V1 or earlier
+> compatibility work. V1 is permanently retired. The V2 [remote portfolio
+> publication contract](v2/DATA_CONTRACT.md#remote-portfolio-publication-v1)
+> defines the compact read-only PostgreSQL integration for Django.
+
+### V2 BUY acceptance target
+
+The [versioned V2 BUY target](v2/DATA_CONTRACT.md#buy-admission-target-and-historical-compatibility)
+defines scoped asset capacity, terminal versus wait results and compatibility
+with historical admissions. The [companion portfolio and Trader contract](v2/DATA_CONTRACT.md#companion-portfolio-and-trader-acceptance)
+documents the Django acceptance work for portfolio, request status and
+Control Tower. The [versioned Worker rule](v2/DATA_CONTRACT.md#versioned-worker-trading-capacity)
+adds terminal CAPACITY_FULL and TRADING-only slot usage. The
+[acquisition scope contract](v2/DATA_CONTRACT.md#versioned-buy-acquisition-scope)
+defines direct HOLD receipts and the immutable admission plan used for
+recovery and replay. The [portfolio fields](v2/DATA_CONTRACT.md#portfolio-snapshot-json-130)
+report TRADING-only capacity and distinguish its uncertainty from the whole-asset
+valuation. Coordinate the pin of the dependent portfolio reader with rollout. The
+[venue admission contract](v2/DATA_CONTRACT.md#versioned-buy-venue-admission)
+defines the terminal market and filter codes and the temporary venue
+evidence wait. The [journal cash contract](v2/DATA_CONTRACT.md#versioned-buy-journal-cash-wait)
+defines INSUFFICIENT_FUNDS as a wait reason when outstanding reservations
+leave too little journal cash. Request status consumers use the stored
+status, terminal code and wait reason.
+
+### V2 reviewed external credits
+
+The [V2 journal contract](v2/DATA_CONTRACT.md#reviewed-external-credits)
+defines reviewed dividends, airdrops, rewards and other external inventory
+credits, including signed references and reader compatibility for active
+and fenced stopped runtimes. It specifies the immutable journal anchor and
+canonical projection checks used before an atomic correction.
+
+### Control Tower
+
+Control Tower evidence uses the dedicated
+[V2 operational contract](v2/DATA_CONTRACT.md#control-tower-operational-evidence-v1).
+
+### Independent V2 T0 compatibility extension
+
+The bounded Binance-first collector now preserves GET-only account/order/fill
+evidence with explicit history gaps, reviewed retained basis and idempotent
+initialization through the existing V2 journal. See the
+[T0 runbook](v2/T0_MIGRATION_RUNBOOK.md#collected-binance-first-t0-development-api).
+No V1 or dashboard contract, migration or accounting formula changes. Real
+account access and operational activation still require separate authorization.
+
+V2's existing InitialState supports opt-in accounting rules 0.0.2
+for partial opening basis, ordered historical components and typed T0 evidence.
+The authoritative definitions are in [docs/v2/DATA_CONTRACT.md](v2/DATA_CONTRACT.md).
+V1 inventory, accounting, database and dashboard read-model semantics below are
+unchanged. Dedicated V2 migrations now persist rules 0.0.1 and 0.0.2. A stream
+is pinned by InitialState; envelope/payload disagreement and mixed rules fail
+closed. Canonical JSONB preserves component allocations, unknown costs and
+immutable correction provenance. Restricted-role restart/replay is tested only
+with synthetic inputs. No operational T0, consumer access or activation is
+authorized. A paired dashboard contract is unavailable in this checkout; its
+review remains a blocker before any V2 dashboard consumption.
+
+### Binance versus bot inventory comparison
+
+`src/scripts/compare_binance_bot_inventory.py` is a read-only diagnostic that
+composes three logical datasets. `BINANCE` groups non-zero Spot balances by
+normalized asset symbol and exposes free, locked, total, and estimated USDT
+value. `BOT` groups positive `position_lots.quantity_open` by symbol and
+generation, adds every active generation even when it owns zero open lots,
+and reports normalized lifecycle phase, estimated value, materiality, and
+capacity-relevant lifecycle evidence without assigning a slot to the row.
+Generationless positive lots remain explicit. The lot and active-generation
+queries execute in one PostgreSQL `REPEATABLE READ READ ONLY` transaction whose
+read-only and isolation settings are verified before either inventory query.
+Decimal database quantities are retained without the repository's legacy float
+presentation conversion.
+
+`COMPARISON` is the symbol-level full outer union of those datasets. Its
+quantity classification is one of `BINANCE_ONLY`, `BOT_ONLY`,
+`QUANTITY_MISMATCH`, `MATCH`, or `UNKNOWN`, using `DRIFT_QTY_TOLERANCE`
+(default `0.00000001`). This global epsilon is the existing reconciliation
+contract; Binance `LOT_SIZE.stepSize` is an order-normalization/sellability
+constraint, not an accounting equality tolerance. No authoritative
+asset-specific accounting precision exists, so metadata and each comparison
+row expose `GLOBAL_DRIFT_QTY_TOLERANCE_NO_ASSET_PRECISION`. A non-zero delta
+inside the epsilon is upgraded to `QUANTITY_MISMATCH` when its known value is
+at least `DUST_MIN_NOTIONAL_USDT`; if that delta cannot be valued, its quantity
+classification is `UNKNOWN` rather than an asserted match. Lifecycle anomalies
+are independent values:
+`ACTIVE_TRADING_WITH_ZERO_INVENTORY` and
+`ACTIVE_TRADING_WITH_DUST_INVENTORY`. Therefore an aggregate quantity match
+does not prove generation ownership, and an anomaly does not by itself prove
+exchange/local quantity drift.
+
+USDT values use Binance GET-only prices when available. Missing valuation is
+preserved as unavailable and current BUY classification remains conservative.
+Slot occupancy delegates to `PositionClassificationService` with active
+generation facts and exists only on the symbol-level COMPARISON row. BOT rows
+expose `capacity_lifecycle_evidence` (`ACTIVE_TRADING`, `ACTIVE_HOLD`,
+`GENERATIONLESS`, or `INACTIVE_OR_MISSING`) and must not be summed as slots.
+This report does not define or alter capacity policy. The
+Binance and local observation timestamps, skew, quantity tolerance, and dust
+threshold are included in metadata. When either timestamp is unavailable or
+the skew exceeds the configured bound, `discrepancy_classification` is
+`UNKNOWN` and `raw_quantity_classification` preserves the arithmetic result
+for inspection. The report is evidence, not an accounting repair or proof of
+execution attribution.
+
+The reused Binance portfolio collector marks the quantity snapshot `COMPLETE`
+only when the account response contains a valid balance list and every balance
+row is structurally valid. For a complete snapshot, comparison evidence
+distinguishes `REPORTED_NONZERO`, `EXPLICIT_ZERO`, and
+`ABSENT_FROM_COMPLETE_SNAPSHOT`; local positive inventory with either of the
+latter two states is `BOT_ONLY`. For an incomplete snapshot, absent symbols are
+`UNKNOWN_INCOMPLETE_SNAPSHOT` and cannot establish zero Binance inventory or a
+`BOT_ONLY` finding. Binance API failure remains a failed command, not an empty
+snapshot.
+
+### Global SELL inventory eligibility diagnostic
+
+`src/scripts/diagnose_sell_inventory.py` is the single production diagnostic
+entry point for cross-asset SELL-inventory eligibility. It composes, without
+mutating, the live Binance account snapshot, all-symbol prices and exchange
+filters, positive `portfolio` projection rows, positive open
+`position_lots`, active `position_generations`, and bounded recent per-symbol
+SELL decisions, trade operations, and execution intents. PostgreSQL rows share
+one verified `REPEATABLE READ READ ONLY` snapshot. Binance uses an exact
+GET-only transport allowlist and three normal requests; no order, cancel,
+transfer, or service-control endpoint exists in the command.
+
+Each asset preserves separate quantities for Binance total/free/locked,
+portfolio projection, total open lots, projected generation-scoped SELL
+eligibility, and persisted quantity actually selected by SELL. Generation rows
+remain distinct. `position_lots` stays accounting truth; portfolio entry/current
+prices are valuation and runtime-strategy evidence only. Slot occupancy reuses
+`PositionClassificationService`. BNB retains accounting/mismatch output but is
+`NOT_APPLICABLE` for normal trading eligibility.
+
+Inventory status is `MATCH`, `MISMATCH`, or `UNKNOWN`. Exit eligibility is
+`MATCH`, `BLOCKED`, `UNKNOWN`, or `NOT_APPLICABLE`. A report-level result uses
+`UNKNOWN` for incomplete/non-comparable collection, then `BLOCKED`,
+`MISMATCH`, or `MATCH` by finding severity. Exit code zero means collection
+completed; it is not a healthy-inventory assertion. Missing rows, source
+failure, row/symbol caps, unvalued inventory, snapshot skew, retained-history
+gaps, or stale pre-position events never become success.
+
+`HOLD_GENERATION_DUST_SHADOWS_TRADING_GENERATION` requires all of the following:
+current material symbol inventory; distinct current HOLD and TRADING ownership;
+a HOLD stop currently selecting a dust-sized HOLD generation; a persisted SELL
+quantity matching that generation; same-run `sell_signal_detected` and terminal
+filter rejection; and positive unselected TRADING quantity. The diagnostic
+does not infer this root cause from aggregate quantity alone. Events preceding
+the oldest currently open lot are excluded. Bounded events can prove a
+threshold crossing while the bot operated, but absence of such an event remains
+unknown rather than proving no crossing.
+
+One exclusively created private directory contains `report.json`, `SUMMARY.md`,
+`raw.json`, and `SHA256SUMS`; files are mode 0600 and the directory is 0700.
+The SHA-256 manifest provides integrity, not authenticity. Output is bot-local
+operator evidence, not a dashboard/shared database contract, repair plan, or
+monitoring subsystem.
+
+`raw.json` remains capped at 8 MiB. When its ordinary serialization would
+exceed that bound, the writer replaces only persisted SELL-event `payload`
+objects with deterministic sanitized-payload SHA-256 and byte-count records,
+adds `bundle_compaction` metadata, and uses compact JSON. The report's selected
+SELL evidence fields remain intact. If the bounded projection still exceeds
+the limit, the command fails closed with `RAW_EVIDENCE_LIMIT_EXCEEDED` and safe
+actual/limit byte counts. Output collisions, permissions, filesystem failures,
+and serialization failures have distinct sanitized error codes; partial output
+is never described as a complete bundle.
+
+### Bounded legacy SELL admission
+
+`LegacySellAdmissionRepairService` is an exceptional accounting-only path for
+two disjoint, exact three-intent batches: the completed October 2 batch
+(`1628`, `1639`, `1647`) and the October 7 HOLD-stop batch (`1736`, `1753`,
+`1754`). Each batch binds its approved Binance orders, fills, TRADING
+generations, lots, and quantities. Mixed, partial, combined, or unknown target
+sets fail closed. It requires a
+database-bound, SHA-256-bound manifest plus freshly matching read-only Binance
+order/fill evidence. It never infers ownership, rewrites the original HOLD
+intent generation or raw evidence, or changes ordinary recovery's fail-closed
+rule.
+
+The separately bounded `ethusdt-intent-1917` target has PostgreSQL integration
+coverage using explicitly synthetic data only. It is not a captured manifest,
+an approved production batch, or evidence of the real intent's current
+prestate. Before it can be captured against any real database, the existing
+read-only capture and evidence gates still require the exact current intent,
+pending execution, generations, admitted lots, decision, canonical-accounting
+absence, portfolio prestate, database identity, and independently reviewed
+Binance GET-only evidence.
+
+The root `./repair` command is the operator composition boundary for only this
+target. Preparation requires the normal database and Binance read credentials
+plus an independently reviewed `REPAIR_EXPECTED_DATABASE_IDENTITY`; it proves
+the service stopped, captures through the GET-only facade and a PostgreSQL
+read-only transaction, repeats the read-only preflight, and writes canonical
+`output.json` only after every gate passes. The plan binds intent `1917`,
+pending execution `11`, order `50426491930`, generations, lots, fills, fees,
+portfolio prestate, database identity, stopped proof, evidence hashes, and its
+own SHA-256. A synthetic example is explicitly marked non-applicable.
+
+`./repair --apply --approvedFor output.json` is explicit approval of that exact
+plan. It does not weaken the existing authorization contract: plan, manifest,
+and stopped-proof integrity are checked; stopped service and database identity
+are freshly re-proven; Binance order/fill evidence is freshly fetched with GET
+only; and `LegacySellAdmissionRepairService.apply()` owns the locked stale-state
+checks, canonical accounting transaction, projection, and durable receipt.
+The CLI then performs a read-only exact durable-receipt/poststate inspection
+and writes a separate SHA-bound result. Result creation uses atomic exclusive
+publication, so concurrent processes cannot replace one another's receipts.
+`commit_state` distinguishes `CONFIRMED_COMMIT`, `CONFIRMED_ROLLBACK`, and
+`UNKNOWN`; `commit_occurred` remains true, false, or null accordingly. If
+`apply()` raises, the CLI inspects once and never retries the mutation
+automatically. Receipt absence confirms rollback only when the service also
+proves that the exception preceded commit and its rollback completed; absence
+alone remains `UNKNOWN`. Result errors and terminal errors redact configured
+credentials and PostgreSQL URLs, while unexpected dependency text is replaced
+by a generic failure classification. The CLI neither places nor cancels
+Binance orders.
+
+For this target, the portfolio prestate is bound in the manifest and checked
+again before mutation. Only this exact target passes an explicit physical-fill
+execution timestamp to the existing canonical accounting primitive; previously
+approved legacy batches retain their existing timestamp behavior. The same
+caller-owned transaction rebuilds the symbol projection with
+`PortfolioRepository` from the surviving FIFO lots. Receipt replay verifies
+that projection as well as the operation, fills, fees, closures, intent, and
+pending execution. For this target it rejects altered operation timestamps,
+fee quantities/timestamps and aggregate fee fields, and projection `cost_basis_status`; weighted
+projection comparisons use the persisted `NUMERIC(38,18)` scale. Any
+stale/partial/mismatched evidence or injected failure rolls the complete
+transaction back.
+
+Each admitted intent uses the caller-owned canonical accounting primitive in
+one transaction for operation, physical fills, generation-filtered FIFO,
+fees, pending/intent completion, and its `accounting_repair_runs` receipt.
+Partial/foreign accounting fails closed; a matching receipt is a no-op only
+after exact poststate verification. Historical operation `4577` is excluded.
+No schema migration is introduced.
+
+The manifest is generated only by the bounded operator `capture` mode while
+PostgreSQL is transaction-level read-only and the service is proven stopped.
+It binds the exact intent, pending execution, decision, admitted generation
+and lot prestate, fresh Binance GET-only order/fills, balance composition, and
+database identity. The separate `stopped-proof` artifact revalidates and binds
+the exact manifest SHA, current database identity, stopped service identity,
+and observation timestamp. Artifact generation performs no accounting writes
+and grants no apply authorization.
+
+The October 7 batch admits current OPEN-generation inventory because the
+original intent-owned HOLD generations had already reached zero open FIFO
+quantity before those Binance SELL executions, while each admitted lot opened
+before its execution. This exception does not transfer lots, reopen HOLD
+inventory, or change ordinary generation-scoped recovery. Legacy admission
+preserves exact manifest lot snapshots and hashes. Its one
+decision-to-lot provenance comparison uses the existing operational quantity
+boundary: open-lot totals are exposed by `LotRepository` through `to_float()`
+before `SellService` persists the decision with `Decimal(str(value))`.
+Accordingly, only `sell_decision_events.open_lot_quantity` versus the admitted
+lot total permits an absolute Decimal difference of at most one binary64 ULP
+at the compared magnitude. This recognizes historical adjacent-float
+`NUMERIC(38,18)` artifacts while rejecting differences beyond that precision
+boundary; Binance `step_size` is not an equality tolerance.
+Lot identity, generation, exact prestate/hash, normalized admitted quantity,
+fresh Binance execution, and all accounting checks remain exact and unchanged.
+
+### Position Status read model
+
+`PositionStatusService` is the bot-owned read-only composition contract for
+current open-position status. Its default universe is every open
+`position_lots` row aggregated by symbol; materiality is a classification and
+never an inclusion filter. Quantity and entry price come from open FIFO lots,
+current price/value come from the existing `portfolio` projection when
+available, lifecycle/HOLD fields come from active `position_generations`, and
+trade status comes only from bounded, persisted `sell_decision_events`
+evidence whose timestamp is not before the current position opening boundary.
+Generation-backed rows use `position_generations.created_at`; generationless
+rows use the oldest currently open FIFO lot timestamp. Missing or
+pre-boundary values are rendered as unavailable/stale rather than current.
+This contract
+does not execute SELL/BUY, call Binance, mutate data, or define BUY capacity.
+Future Django consumers must use this bot-owned boundary rather than recreate
+SELL, HOLD, or accounting semantics.
 
 BUY sizing evidence in existing `buy_plan` and sizing events identifies the
 `remaining_slots` policy, current free USDT, effective positions,
@@ -18,7 +303,7 @@ database schema migration.
 ### Position generation lifecycle (Phase 1)
 
 `bot.position_generations` stores durable UUID lifecycle identity. New
-canonical bot BUY FIFO lots reference one active generation per symbol through
+canonical bot BUY FIFO lots reference their owning generation through
 `position_lots.generation_id`; FIFO remains inventory truth and portfolio
 remains a projection. Phase 1 does not infer historical partial TP/RUNNER or
 promote balance-only or ambiguous inventory. Closure requires depleted
@@ -28,10 +313,109 @@ transaction, runtime closure is a second idempotent transaction after
 reconciliation reports `ok`; a failed or missing result leaves the active
 generation unchanged.
 
+Generation isolation permits one active HOLD and one active TRADING generation
+for the same symbol, but rejects a second active generation in either class.
+The active TRADING class is `OPEN`, `PARTIAL_PENDING`, `RUNNER`, and
+`FULL_EXIT_PENDING`; HOLD is its own exclusive class. Accounting can still
+represent separate HOLD and TRADING generations, but normal BUY admission under
+Policy B rejects material HOLD exposure before a new order is submitted.
+SELL execution intents durably carry `generation_id`; canonical/fallback lot
+accounting consumes FIFO lots only with that ID, and post-reconciliation
+closure applies only to that generation. Generationless legacy inventory is
+not backfilled or inferred, except for the explicitly approved one-time
+baseline-normalization command `src/scripts/adopt_legacy_material_generations.py`.
+For generation-scoped SELL recovery, the existing
+`execution_intents.raw_order_evidence._bot_intent` envelope stores immutable
+pre-submit `planned_lot_backed_quantity` (as a decimal string) and optional
+`sell_reason`; it is preserved when raw Binance order evidence is attached.
+Recovery without this allocation evidence fails closed rather than inferring
+FIFO ownership from submitted quantity.
+It accepts only a freshly verified, SHA-confirmed manifest for BNBUSDT lot
+`12173505824` and TRXUSDT lot `3566631275`; it creates deterministic UUID
+`OPEN` generations with `opening_provenance=ADMITTED_OPEN` and links only
+those existing open FIFO lots in one transaction. `ADMITTED_OPEN` means this
+exceptional lifecycle adoption of already-accounted inventory, never a new
+BUY. The command has no startup/runtime caller, does not infer future missing
+generations, and fails closed on a changed manifest, unexpected target lot,
+active lifecycle, unresolved execution intent, portfolio mismatch, mixed
+state, or material-universe mismatch. The material-universe proof requires a
+portfolio projection with a strictly positive current price for every symbol
+that has open inventory; a missing projection, NULL price, or non-positive
+price fails closed rather than being excluded or inferred. Future unexplained material
+generationless inventory remains a conservative blocker and fails closed.
+
+`PositionClassificationService` is the derived BUY-capacity authority. It
+receives aggregated portfolio positions plus read-only active lifecycle facts
+by symbol from `PositionGenerationRepository` and publishes separate material,
+capacity-occupying, and same-symbol-blocking sets. A material HOLD-only symbol
+remains material and contributes to `material_open_value_usdt`. It is excluded
+from normal TRADING capacity but included in the same-symbol-blocking set:
+material HOLD exposure rejects another BUY with `already_in_portfolio`.
+A material symbol with an active TRADING generation is in both sets;
+HOLD plus TRADING therefore occupies one normal slot and blocks another BUY.
+Unknown-value positions and generationless material positions remain
+conservative blockers, and dust remains non-blocking. This state is derived;
+it introduces no stored capacity field or schema change. `MAX_POSITIONS`
+limits the capacity-occupying set rather than total material inventory; BUY
+sizing and portfolio capital accounting still include material HOLD capital.
+Policy B does not change generation ownership: existing HOLD/TRADING pairs
+remain valid, and an admitted bot BUY still uses only a TRADING generation.
+Dust-only inventory remains non-blocking; this permits existing dust re-entry
+without reclassifying dust as material HOLD exposure.
+`BotRunner` obtains its `bot_cycle_end` classification through the same
+`BuyService` lifecycle-aware path as BUY admission and healthcheck details.
+The event continues to describe the existing cycle-start portfolio snapshot;
+it is not a post-BUY portfolio refresh contract.
+
+Selected live BUYs are revalidated from a refreshed portfolio projection and
+active lifecycle facts using the same classifier and PositionManager before
+OrderService submission. A rejected final validation emits the existing
+`ORDER_REJECTED` terminal status, existing rejection reason, and additive
+`validation_stage=pre_execution`; the prior SELECTED attempt is planning
+evidence, not an order. This is not an atomic inventory or exchange reservation.
+Projection lag, writers after the final read, and direct low-level OrderService
+callers remain outside that guarantee.
+
+### Capacity aliases versus same-symbol blockers
+
+`capacity_occupying_positions`, its count and symbols determine normal TRADING
+slot occupancy. The historical `effective_buy_gating_positions`,
+`effective_buy_gating_positions_count` and `effective_buy_gating_symbols` are
+compatibility aliases of that capacity set, NOT all same-symbol BUY vetoes.
+`same_symbol_blocking_positions`, its count and symbols determine whether the
+candidate symbol is already held materially (or has unknown valuation).
+
+A material HOLD-only symbol is therefore one same-symbol blocker and zero
+capacity occupants: `already_in_portfolio` is correct even when the historical
+effective count is zero and its symbol list is empty. With HOLD-only plus a
+material mixed HOLD/TRADING symbol, blockers are two but capacity is one.
+These counts intentionally differ; no field is renamed or redefined.
+
+The healthcheck's `effective_positions_count` also means capacity occupancy;
+`remaining_buy_capacity` is `max(0, max_positions - effective_positions_count)`.
+Free slots do not establish that any particular symbol is BUY-eligible.
+Bot cycle logs expose both counts, while BUY classification logs preserve the
+historical capacity aliases. Telegram/Django capacity consumers must retain
+this interpretation rather than treating free capacity as a symbol-level veto
+decision. Django's older material-plus-unknown documentation needs a separate
+follow-up to describe the existing HOLD capacity exception; no Django changes
+are included here.
+
 The Dynamic HOLD V1 foundation adds an explicit `HOLD` phase and nullable
 generation-scoped admission, peak, stop, and strategy metadata. Phase 2-A
 uses TBE only as a stale-review trigger and evaluates HOLD eligibility through
 the independent strict normal/non-fallback `MarketScanner` strategic result.
+Stale strategic review is independent of the legacy TBE symbol allowlist and
+PnL window; those remain requirements for forced Time-Based Exit SELL after a
+strategic FAIL. Strategic UNKNOWN remains TRADING and never falls through to
+TBE SELL.
+When strategic PASS reaches durable HOLD admission but no active TRADING
+generation exists, SellService emits and persists
+`event_name="hold_admission_blocked"`, `outcome="BLOCKED"`, and
+`reason="no_active_trading_generation"`. The position remains generationless
+and open; this diagnostic does not admit HOLD or fall through to TBE SELL.
+Position Status projects this latest persisted reason as its recent trade
+status without changing lifecycle or inventory classification.
 Fallback-only qualification is FAIL; unavailable or untrustworthy strategic
 evidence is UNKNOWN and remains TRADING. Phase 2-B evaluates active HOLD
 protection from durable peak/stop fields, ratchets both upward only, and
@@ -43,7 +427,30 @@ stops are normalized downward to the Decimal tick grid.
 The HOLD fields use NUMERIC price storage and do not alter lots, fills, trade
 operations, FIFO, or cost basis.
 
+For simultaneous active HOLD and TRADING generations, a reached HOLD stop owns
+only the HOLD generation's open lots. If that scoped quantity is conclusively
+zero or fails quantity rounding, `minQty`, or `minNotional`, SellService may
+evaluate the ordinary tactical strategy for the active TRADING generation in
+the same cycle. The strategy input is reconstructed from that generation's
+open lots: quantity is their open sum and entry price is their weighted cost.
+The same generation owns minimum-hold and TBE age evidence. Missing,
+cross-generation, or internally inconsistent valuation/age evidence fails
+closed. Partial-TP reservation addresses the selected generation ID and only
+an OPEN target may enter `PARTIAL_PENDING`; successful accounting and
+reconciliation retain the existing `RUNNER` transition contract. This is not
+permission to sell HOLD lots under a TRADING signal: order metadata, final lot
+admission, canonical fill allocation, and FIFO closure remain scoped to the
+selected generation. Exchange-admissible HOLD inventory retains HOLD-stop
+priority, and a tactical hold does not become a SELL merely because HOLD dust
+exists.
+
 ### BUY decision lifecycle retention
+
+The bounded `retain_event_log.py` CLI conservatively defers all BUY lifecycle
+rows. The 30-day policy below remains the minimum eligibility horizon, not
+permission to split a group. No bounded group-completeness proof is available
+from the existing integer primary key, and this task introduces no new index.
+This operational deferral changes no event payload or dashboard contract.
 
 The future `buy_decision_started`, `buy_decision_attempt`, and
 `buy_decision_terminal` event types use the explicit `buy_decision` retention
@@ -87,6 +494,38 @@ evidence remains unresolved and never invents inventory or FIFO mutations.
 Terminal non-FILLED orders are not resolved from status or order summaries;
 deterministic zero-fill and partial-fill recovery remain outside this bounded
 contract.
+
+## Independent internal BUY and point-in-time evidence
+
+Django owns the existing `app_settings` row in the PAUSE source schema.
+Key `v2.internal_buy.<canonical-stream-uuid>` holds
+`ON:<uuid>:<optional-USDT-symbol>` or `OFF:<uuid>:<optional-USDT-symbol>`.
+Staff POST replaces the UUID even on a refresh, preserving the locked mode
+on refresh. Both ends canonicalize the UUID. ON requires confirmation
+bound to the operator, stream and displayed generation (including initial
+absence). A stale or replayed form returns 409. The pair selects evidence only. Missing, invalid or
+unreadable intent suppresses internal BUY generation. The mode persists
+until replaced. Global PAUSE still applies to every BUY admission.
+
+Only the single strategy producer acknowledges between turns after observing
+a later completed Worker cycle. It verifies the request again and appends
+one ordinary `Reconciliation` with `kind=V2_RUNTIME`, `version=2` per observed
+generation per process under the unchanged stream tip. No order, projection
+write, schema change or economic watermark increment is implied. An OFF
+receipt fences prior turns. It cannot revoke an already published request.
+
+Use the exact request, stream, account and current tip only. Require clean
+startup release SHA, positive Worker cycle and completion time, bounded
+queue and portfolio fields, and observation and completion within 60 seconds
+of journal time. Any newer event requires new evidence. Match global state
+and update version separately. The Worker reads global control for this
+challenge on the dispatch thread after older attempts finish. A matching
+PAUSE at this boundary establishes effective PAUSE while its version
+remains current. A saved PAUSE, an admission log or a version 1 receipt
+cannot establish that boundary. Previously admitted orders still recover.
+Unresolved BUY base assets join occupied and blocking sets before reporting
+free slots and selected exposure. Unusable observations withhold evidence. A stored request, an
+old receipt or an unavailable observation never proves current isolation.
 
 ## Read-only accounting-repair evidence export
 
@@ -477,8 +916,7 @@ The dashboard currently maps bot-owned tables in `core.trading_models` with `man
 
 - `bot.bot_healthcheck`
 - `bot.portfolio`
-- `bot.position_lots` (`generation_id` UUID, nullable, no foreign key)
-- `bot.position_generations`
+- `bot.position_lots`
 - `bot.trade_operations`
 - `bot.trade_fills`
 - `bot.lot_closures`
@@ -492,93 +930,6 @@ The dashboard also maps workflow tables in `core.models`:
 - `bot.manual_corrections`
 
 When the configured database engine is SQLite, `bot_table_name()` maps selected workflow tables to plain table names for local/test compatibility. PostgreSQL deployments use the `bot` schema table names.
-
-`PositionGeneration` is unmanaged and read-only. The column map was checked
-against `ccantero/binancebot` `src/sql` at `5c1ac64e63d761a26f794892e9c3ec13dbc2a334`
-(`103`, `104`, `105`, `106`, and `108`, plus the earlier files that create
-`bot.portfolio`, `bot.position_lots`, and `bot.bot_healthcheck`). Django reads
-`generation_id` UUID primary key, `symbol` `VARCHAR(32)` NOT NULL, `phase`
-`VARCHAR(32)` NOT NULL, `opening_provenance` `VARCHAR(32)` NOT NULL,
-`created_at` and `updated_at` `TIMESTAMPTZ` NOT NULL, nullable
-`hold_admitted_at`, `hold_admission_reason` `VARCHAR(128)`,
-`peak_price_since_hold` `NUMERIC(38,18)`, `hold_stop_price` `NUMERIC(38,18)`,
-`hold_stop_updated_at`, `hold_stop_reason` `VARCHAR(128)`, and
-`hold_strategy_version` `VARCHAR(64)`. The bot check constraint allows phase
-`OPEN`, `PARTIAL_PENDING`, `RUNNER`, `FULL_EXIT_PENDING`, `HOLD`, and
-`CLOSED`. Opening provenance allows `BOT_BUY`, `ADMITTED_OPEN`,
-`MANUAL_IMPORT`, and `EXTERNAL`. `104` does not change this table. `106`
-allows one active TRADING generation and one active `HOLD` generation per
-symbol. `108` creates `bot.bot_control_ack` and does not change these columns.
-`position_lots.generation_id` is UUID NULL. The bot foreign key
-`fk_position_lots_generation` references `position_generations`; the Django
-field stays a nullable UUID with no relation, so Django does not create or
-enforce that key. Bot SQL `012` stores `position_lots` quantity and price
-columns, and `portfolio` quantity and price columns, as `NUMERIC(38,18)`.
-The existing Django fields for those columns remain `max_digits=36`. The
-scratch fixture values fit in both and were read; that pre-existing width was
-not changed. Telegram mode uses bot phase semantics exactly: `OPEN`,
-`PARTIAL_PENDING`, `RUNNER`, and `FULL_EXIT_PENDING` are TRADING; `HOLD` is
-HOLD; those five are active. `CLOSED` is historical and is not an active mode.
-One active HOLD and no active TRADING generation is `HOLD`. One active TRADING
-generation and no active HOLD is `TRADING`. One of each is `HOLD + TRADING`.
-More than one active generation of the same kind, or a phase outside this set,
-is `INCONSISTENT`. No active generation is `UNKNOWN (no generation)`. Mode is
-not inferred from PnL, SELL events, or the SELL reason label "Holding".
-
-A null `position_lots.generation_id` is a valid documented state, not an error.
-One-time generation adoption ran only for BNBUSDT and TRXUSDT, so other symbols
-may still have generationless open lots. `/position_mode` labels that open
-quantity `generationless (unassigned)`. A material symbol whose open lots are
-all generationless stays `UNKNOWN (no generation)`. `/position_modes` keeps
-that phase mode and appends ` · unassigned qty` when positive open quantity has
-a null `generation_id`, is linked to a `CLOSED` generation, or names a
-`generation_id` that is not on a `position_generations` row for that symbol.
-
-`/position_modes` reads material symbols only from the latest
-`bot.bot_healthcheck.details`, using `position_classification.material_symbols`
-when that object is present and otherwise `material_symbols`. It does not fall
-back to `bot.portfolio`. The same healthcheck staleness threshold as
-`/buy_status` (`HEALTHCHECK_STALE_MINUTES`, default 15) marks the list stale.
-The symbol command shows each active generation separately. Estimated value is
-that generation's positive `quantity_open` sum times `portfolio.current_price`,
-or `N/A` when the projection price is missing. Take-profit, stop-loss, and
-trailing percent are bot environment settings. They are not in healthcheck
-details and are not generation columns, so the reply shows `N/A`. The only
-per-position stop values available to Django are `hold_stop_price` and
-`peak_price_since_hold`.
-
-Inventory lines report active-generation quantity, generationless quantity,
-closed-generation open quantity, missing-generation open quantity, open-lot
-quantity, and portfolio quantity from separate reads. They are not
-synchronized, are not live Binance Spot truth, and are not a reconciliation.
-`Quantity comparison` is `MATCH` when open-lot quantity equals portfolio
-quantity, `MISMATCH` with the open-lot minus portfolio delta when they differ,
-and `UNKNOWN` when portfolio quantity is unavailable. `MATCH` only compares
-those aggregates. Closed-generation and missing-generation quantities are
-reported on their own lines, so a match does not prove that every open lot
-belongs to an active generation, that accounting is intact, or that the
-Binance balance agrees.
-
-The same SQL set was applied to a disposable local PostgreSQL 16 database
-named `position_mode_scratch`. Django then read that database through
-`format_position_modes` and `format_position_mode`. Those reads completed, and
-the rendered modes matched the seeded HOLD, TRADING, mixed, generationless,
-and CLOSED-linked rows. A lot whose `generation_id` is not in
-`position_generations` is rejected by `fk_position_lots_generation`. Null
-`generation_id` is accepted. The dashboard role's production `SELECT` grant
-on `bot.position_generations` is still not established by a migration in this
-repository. Production grants remain a deployment blocker until an operator
-runs, as the dashboard role:
-
-```sql
-SELECT has_table_privilege(current_user,'bot.position_generations','SELECT'), has_column_privilege(current_user,'bot.position_lots','generation_id','SELECT');
-```
-
-Both values must be true before deploy. Tracking issue:
-https://github.com/ccantero/binancebot/issues/10. Permission denied and any
-other `DatabaseError` on these commands return `Generation data unavailable
-(read error)` with no SQL or secrets. No Django migration is created for these
-unmanaged mappings, and this change does not grant privileges.
 
 ### Current API serializers
 
@@ -966,8 +1317,9 @@ classification and BUY diagnostic fields:
 - `material_symbols`
 - `dust_symbols`
 - `unknown_value_symbols`
-- `effective_positions_count`: material plus unknown-value positions, the same
-  count used for BUY capacity gating
+- `effective_positions_count`: capacity-occupying positions used for BUY
+  capacity gating; material HOLD-only inventory is excluded while unknown-value
+  and generationless material inventory remain conservative
 - `max_positions`
 - `remaining_buy_capacity`
 - `free_usdt`
@@ -1423,30 +1775,122 @@ Important:
 
 ---
 
-## 3.9 Optional `bot_control`
+## 3.9 Operator pause control
 
-A safe control-plane table may exist or be added intentionally.
+Django owns the desired pause flag. The bot does not create or migrate that
+table. Django writes one row, `id = 1`, in `django.core_botcontrol` (schema
+`django`, because the Django connection uses `search_path=django,public`).
 
-Dashboard usage:
+Source columns the bot reads:
 
-- Stop / Resume requests
-- Display desired state
-- Display who last changed the state
+- `is_paused` boolean. Stop sets true. Resume sets false.
+- `updated_at` timestamptz. Stored on the acknowledgement as `source_updated_at`.
+- `reason` text. Stored as `source_reason`.
 
-Suggested conceptual fields:
+The bot does not read `updated_by_id`. The qualified name is configurable with
+`BOT_PAUSE_SOURCE_TABLE` and defaults to `django.core_botcontrol`. The bot
+session does not set `search_path`; the read is one fully qualified
+`SELECT ... WHERE id = 1`.
 
-- id
-- desired_state: running / paused
-- updated_by
-- updated_at
-- reason
+`BOT_PAUSE_CONTROL_ENABLED` defaults to false in code and in
+`.env.example.prod`. When it is false the bot does not read the source and
+does not write an acknowledgement, and BUY keeps the previous path. Enable it
+only after the rollout in `docs/PAUSE_CONTROL_RUNBOOK.md`.
 
-Rules:
+Fail-safe while the flag is true:
 
-- Dashboard may write only to this table if intentionally implemented.
-- Bot should read this table safely at cycle boundaries.
-- Stop / Resume must be POST-only and CSRF-protected.
-- Dashboard must never kill the bot process directly unless explicitly designed and secured.
+- Missing row: Django has not written Stop/Resume. Treat as not paused.
+  Buys stay allowed. `read_ok=true`, `effective_paused=false`.
+- Read error, permission denial, invalid identifier, or a non-boolean
+  `is_paused`: block buys. `read_ok=false`, `effective_paused=true`.
+- Enabled control with no observation, or an observation that is not a
+  `PauseObservation`: block buys. `buy.reason=pause_observation_missing`.
+  This includes a missing stored observation. An exception from `observe()`
+  is recorded as `pause_read_failed`.
+- Acknowledgement write failure does not change the buy decision.
+- Flag intentionally false, including `pause_control is None`: do not block
+  BUY because of pause, even if a stale observation object is still present.
+
+When the flag is enabled and the process is not `READ_ONLY`, a paused,
+missing, or unreadable observation skips only the BUY phase:
+
+- paused source: `buy.status=SKIPPED`, `buy.reason=paused`
+- unreadable source: `buy.status=SKIPPED`, `buy.reason=pause_read_failed`
+- enabled control without a `PauseObservation`: `buy.status=SKIPPED`,
+  `buy.reason=pause_observation_missing`
+
+If post-sell reconciliation severity is `CRITICAL`, that existing skip wins
+and the buy reason stays `reconciliation_critical_mismatch`. Sells, execution
+recovery, reconciliation, snapshots, dust, and `READ_ONLY` order behavior are
+unchanged. Pause never blocks a protective sell.
+
+Bot-owned acknowledgement, created by manual migration
+`src/sql/108_bot_control_ack.sql`:
+
+`bot.bot_control_ack` is one row, `id=1`.
+
+- `effective_paused` boolean. True when buys are blocked by pause or by a
+  failed read.
+- `source_updated_at` timestamptz null. Django `updated_at` when the read
+  succeeded and the column was a timestamp.
+- `source_reason` text null.
+- `read_ok` boolean.
+- `last_error` text null.
+- `observed_at` timestamptz. Updated on every upsert, including heartbeats.
+- `changed_at` timestamptz. Updated only when the effective pause, source
+  timestamp, source reason, read flag, or last error changes.
+
+The bot upserts this row after each read. Django may later read it to compare
+desired `is_paused` with effective state. Grants are comments in the migration
+and are applied manually: `USAGE` on schema `django` and `SELECT` on
+`django.core_botcontrol` for the bot role; `SELECT`, `INSERT`, and `UPDATE`
+on `bot.bot_control_ack` for the bot role when that role does not own the
+table; `SELECT` on `bot.bot_control_ack` for the Django role. Exact commands
+are in `docs/PAUSE_CONTROL_RUNBOOK.md`.
+
+### Requested state versus bot-observed state
+
+Django UI integration is out of scope for this repository. It is a
+prerequisite before any screen shows a confirmed Stop or Resume. Until that
+comparison exists, Django must not present the bot as confirmed paused or
+confirmed running.
+
+Django already knows the requested state from its own row: `is_paused` and
+`updated_at` on `django.core_botcontrol` id 1. No row means the requested
+state is not paused. The bot-observed state is the single
+`bot.bot_control_ack` row.
+
+Show **confirmed** only when every condition below holds:
+
+- `read_ok` is true.
+- `effective_paused` equals the requested `is_paused`. With no Django row,
+  that requested value is false, `effective_paused` is false, and
+  `source_updated_at` is null.
+- When the Django row exists, `source_updated_at` is greater than or equal
+  to that row's `updated_at`.
+- `observed_at` is timezone-aware, not in the future, and its age is at most
+  three times `LOOP_INTERVAL_SECONDS` (180 seconds when the loop interval is
+  60 seconds).
+
+Otherwise:
+
+- Show **stale** when `read_ok` is true but `observed_at` is missing, in the
+  future, or older than that window.
+- Show **pending/unconfirmed** for every other mismatch, including
+  `read_ok=false`, `effective_paused` disagreeing with `is_paused`, or
+  `source_updated_at` older than Django `updated_at`.
+- Surface `last_error` whenever it is non-null, including beside a confirmed,
+  pending/unconfirmed, or stale label.
+
+State transitions `running -> paused`, `paused -> running`, and entry into a
+read failure emit one bot log and one `NotificationService` alert until the
+state changes. The gate is process-local. A restart can alert once again.
+`ALERTS_ENABLED` and `ALERTS_MIN_SEVERITY` still apply. Pause and resume use
+severity `warning`. Read failure uses severity `critical`.
+
+`READ_ONLY=true` still observes and acknowledges the flag, and can alert, but
+the BUY result remains the existing read-only evaluation. This control does
+not stop the process and does not add an execution or accounting state.
 
 ---
 
@@ -1500,9 +1944,16 @@ quantity remains the original lot-backed quantity. In every case:
 - `trade_operations.executed_base_qty` remains the full Binance execution
   quantity
 - SELL fill metadata `executed_qty` remains the full Binance execution quantity
-- FIFO closes only `lot_backed_quantity`
+- canonical Binance fills are execution truth; FIFO closes only their actual
+  quantity allocated to the normalized planned bot-backed leg
 - the extra residual is described in JSON payload metadata, not represented as
   a lot closure
+
+The planned bot-backed leg is an upper bound, not a substitute for actual
+execution. A Binance normalization or partial-fill remainder stays open in its
+original lot and generation. Dust append is allowed only after free balance is
+compared with all safely attributable same-symbol bot inventory; generationless,
+unavailable, or unresolved in-flight SELL ownership evidence fails closed.
 
 Current metadata keys:
 
@@ -2302,7 +2753,7 @@ class PositionLot(models.Model):
 
     class Meta:
         managed = False
-        db_table = '"bot"."position_lots"'
+        db_table = "bot.position_lots"  # adjust to actual schema/table name
 ```
 
 Use the actual schema/table names from the database.
@@ -2325,8 +2776,6 @@ Before changing code:
 ---
 
 ## 13. First Dashboard Version Scope
-
-Historical. This section records the recommended scope of the first dashboard version. It is not the current dashboard scope.
 
 Recommended first version:
 

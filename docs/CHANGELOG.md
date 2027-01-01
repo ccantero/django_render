@@ -1,13 +1,139 @@
 ---
 doc_id: changelog
-doc_version: 1.1.74
+doc_version: 1.1.94
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Point agent docs at the shared contract
+
+The dashboard README and architecture notes now point at the shared data contract for accounting and read-model rules. Legacy inventory reads still use `position_lots`, and the V2 journal still owns V2 accounting. The data contract keeps the V2 sections and replaces the old dashboard prompt with a pointer to `AGENTS.md`. Application `VERSION` is unchanged.
+
+## 2026-12-31 - 4.2.3 Trading V2 navigation
+
+Staff and superusers can open **Portafolio V2** from the shared navigation
+next to **Control Tower**. Inside the trading screens, the desktop and mobile
+menus show both operator pages and **Salir**. The portfolio and internal BUY
+evidence stay in the V2 flow. The portfolio no longer shows a fixed line for
+unavailable equity and PnL totals.
+
+## 2026-12-30 - 4.2.2 BUY V2 capacity evidence
+
+The Trading PWA shows exact free TRADING slots when known, a conservative
+range when uncertain, and a separate count of uncertain TRADING assets.
+It distinguishes a confirmed zero from unavailable capacity. The canonical
+portfolio reader is pinned to BinanceBot `d897554ef2f844f13b13cee8a6a7ce6304b806e9`.
+The shared data contract and KPI registry match that revision. See the
+[portfolio guide](V2_TRADER_PORTFOLIO.md).
+
+## 2026-12-29 - 4.2.1 Control Tower operational evidence
+
+Control Tower reports Trader Portfolio API availability separately from
+partial valuation, unavailable valuation, and other degraded portfolio
+evidence. TRADING strategy status identifies the limiting active capability
+and preserves shared runtime and venue failures. See the
+[operator guide](CONTROL_TOWER.md).
+
+## 2026-12-27 - 4.2.0 Mobile Control Tower
+
+The Trading PWA links directly to Control Tower in the same staff session.
+The status page shows all 12 existing capabilities in a compact list with
+separate Enabled and Working labels where applicable. Expand a row to see the
+existing diagnostic evidence and available execution timestamps. The page
+refreshes the rows in place every 30 seconds and follows the system color
+scheme. The collapsed view adapts to short mobile viewports, and expanded
+diagnostics and larger text can scroll. See the
+[operator guide](CONTROL_TOWER.md).
+
+## 2026-12-27 - 4.1.0 Control Tower
+
+Staff can open the automatically refreshed operational status page at
+`/bot/control-tower/`. Capability rows show status reasons, current evidence,
+and available last-cycle or execution timestamps. TRADING aggregates the active sides and keeps BUY acknowledgement visible during an OFF or PAUSE transition. Resuming global BUY requires a new cycle. Unresolved executions stay visible when admission is disabled. See the [operator rules](CONTROL_TOWER.md).
+
+## 4.0.0 - V2 Trader portfolio and mobile trading
+
+- Scoped Trader Bearer GET reads the compact publication through the restricted
+  function introduced by BinanceBot migration 0005. Independent evidence
+  freshness and absent financial metrics are explicit.
+- The PWA combines positions, journal capital, capacity, BUY controls and
+  confirmed trade requests. Manual discretionary SELL uses TRADING scope and
+  the existing durable operator chain. The former full-state balance query
+  is removed.
+- Global RUN now requires explicit confirmation on the same staff-only,
+  CSRF-protected endpoint. This changes the contract for unconfirmed resume
+  requests. Confirmed requests retain the existing success payload.
+- An unavailable portfolio blocks new PWA SELL publication. Accepted requests
+  replay and recover through the journal. V2 mobile amounts use Argentine
+  Spanish separators, with exact decimal strings retained for APIs and forms.
+- [API, coordinated rollout, and validation](V2_TRADER_PORTFOLIO.md).
+
+
+## 2026-12-28 - 3.5.0 External Trader HTTP API
+
+External Traders authenticate with a dedicated Bearer credential and publish
+BUY or discretionary TRADING SELL requests to the existing V2 journal. A
+stable key recovers the original publication and latest Worker revision.
+Traders can publish distinct authorized intentions concurrently, including a
+SELL while a BUY remains unresolved. An explicit `Authorization` header selects
+Bearer authentication on both Trader API routes. API status includes execution
+and settlement evidence from the journal. See the [Trader API
+configuration and acceptance runbook](AGENT_TRADING_API.md).
+
+Each stream allows eight new API publications per rolling minute and sixteen
+outstanding API operations across Traders and Django processes. The API
+returns retryable `429` backpressure before allocating a sequence. Replays,
+status reads, and staff publication continue through their existing paths.
+
+The API uses the existing V2 wire contract and reads the journal's publication
+timestamps through the runtime-receipt column permission. The Worker
+continues to own admission and accounting. Staff continue to use the session
+flow. Disposable PostgreSQL validation and deployment details are in the PR.
+
+## 2026-12-19 - 3.4.1 V2 receipt error logging
+
+The Control seguro receipt reader and validator log caught exceptions as
+`event=v2_evidence_error`. Warnings include the stage, failure category,
+exception class, SQLSTATE when available, and app version. They omit raw
+exception text and receipt contents. Gunicorn stderr output was verified locally
+with production Django settings and `DEBUG=False`.
+
+## 2026-12-17 - Coordinated control review corrections
+
+Require version 2 evidence from a serialized Worker observation. Reserve
+unresolved BUY exposure and canonicalize the stream. Bound control and
+journal stalls, reject stale ON confirmations and keep global control reads
+side-effect free. No V2 schema or accounting change. Keep PAUSE through
+transition and obtain fresh evidence before acceptance.
+
+## 2026-12-17 - 3.4.0 Independent Trader control and V2 evidence
+
+Add staff-only internal ON/OFF with distinct requested and observed state,
+on-demand journal and Worker evidence and bounded journal calls. Preserve
+manual BUY recovery and global controls. See the [joint runbook](PWA_BUY.md).
+No database migration. Production connectivity and acceptance remain open.
+
+## 2026-12-16 - Confirmed external Trader BUY
+
+Type: behavior / contract
+Runtime version: 3.3.0
+Schema version: unknown
+
+Staff and superusers can publish a manual BUY and monitor their own Worker
+revisions. Recovery uses the latest journal intent across sessions. Explicit
+new purchases require a terminal predecessor. The mobile detail includes
+fills, partial evidence and optional accounting reads at a verified cut.
+Worker health and available capacity require independent evidence.
+See [setup and mobile acceptance](PWA_BUY.md). No schema or grant
+changes. The journal remains authoritative for V2 settlement.
+
+Django checks, SQLite tests and focused disposable PostgreSQL tests passed.
+The release store read and deduplicated the Django row. The full migration-based
+PostgreSQL harness fails on the base branch too. Live acceptance is pending.
 
 ## 2026-12-04 - Stop tracking local workflow evidence
 

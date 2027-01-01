@@ -1,13 +1,23 @@
 ---
 doc_id: architecture
-doc_version: 1.1.39
+doc_version: 1.1.43
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-04
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
 # Django Dashboard — Architecture
+
+## V2 internal Trader control
+
+Staff use Control seguro to request automatic BUY ON/OFF in AppSetting.
+The producer serializes its acknowledgement between turns after a further
+Worker cycle. Django checks a fresh challenge at the exact journal tip and
+matches the global row version separately. The producer owns the portfolio
+observation. Django owns display and the existing manual request path.
+A bounded dedicated PostgreSQL connection isolates journal failures from
+ordinary web requests. See the [coordinated runbook](PWA_BUY.md).
 
 ## 1. Purpose
 
@@ -38,6 +48,8 @@ It provides visibility, review, and request workflows over bot-owned database ta
 - Display grouped dust/residual signals with operator guidance.
 - Record manual review state.
 - Create explicit `PENDING` manual correction requests.
+- Publish [confirmed external BUYs](PWA_BUY.md) in the V2 journal and show the originating operator the latest revision and settlement children.
+- The journal holds the current intent across sessions. On demand, read the selected balances and purchase lot from the anchored V2 projection. Treat Worker health and live capacity as unverified without their own evidence.
 
 ### Dashboard non-responsibilities
 
@@ -153,6 +165,7 @@ Bot writes bot.* tables
 Dashboard reads bot.* tables
 Dashboard may insert PENDING manual correction requests
 Bot applies corrections
+Django producer -> v2.streams counter + v2.messages PENDING BuyRequest -> existing V2 Worker
 ```
 
 Use `managed = False` for existing bot-owned tables.
@@ -183,7 +196,7 @@ individual command failures use an operator-safe fallback response.
 
 State-changing dashboard actions are protected with login, staff checks where required, POST-only decorators where present, and Django CSRF except for the Telegram webhook listener, which uses the Telegram secret-token header.
 
-Pause and resume write only `core_botcontrol.is_paused`, `reason`, `updated_by`, and `updated_at`. `is_paused` is the desired state. The dashboard does not receive an acknowledgement from the bot and does not claim the bot has stopped or resumed. Every pause POST requires confirmation. HTML sends `confirm=yes`. JSON accepts that form field, `{"confirm":"yes"}`, or `{"confirm":true}`. Resume does not require confirmation. A missing confirmation does not write: HTML redirects with "Confirmá la solicitud de pausa antes de continuar. No se registró ningún cambio.", and any other client receives HTTP 400 `{"error":"confirmation_required","detail":"<same sentence>"}`. A search of this repository, including Telegram handlers and scripts, found no caller of `/bot/stop/`, `/bot/resume/`, or `/bot/status/` other than the dashboard form, its script, tests, and docs, so JSON has no compatibility exception. A confirmed HTML post then redirects to a safe same-origin `next` or `Referer`, falling back to `/dashboard/#control-seguro`. Targets that point at the pause, resume, or status URLs are rejected. The redirect carries "Pausa solicitada" or "Reanudación solicitada". The control card shows that requested state, the row time in America/Buenos_Aires (ART), the user email, and the reason. With JavaScript, the same POST is sent as `Accept: application/json` and the card updates in place. A failed, non-JSON, or aborted response does not submit the form again. The card shows "Resultado incierto. No se reenvió el pedido.", re-reads `GET /bot/status/`, and keeps that warning. "Reintentar el pedido" is the only later POST. While a request is in flight the pause and resume controls are disabled, and an older response sequence cannot replace a newer card state. Clients that do not advertise `text/html` keep the previous JSON object when the pause is confirmed or the call is a resume. Login and CSRF rules are unchanged. Pause, resume, and status require staff or superuser; a signed-in user who is neither receives HTTP 403 and no control row is written. Without JavaScript, the browser submits the form once and follows the redirect.
+Pause and resume write only `core_botcontrol.is_paused`, `reason`, `updated_by`, and `updated_at`. `is_paused` is the desired state. The dashboard does not receive an acknowledgement from the bot and does not claim the bot has stopped or resumed. Both PAUSE and RUN POSTs require explicit confirmation. Forms send `confirm=yes`. JSON accepts `{"confirm":"yes"}` or `{"confirm":true}`. Missing or invalid confirmation preserves the entire control row. HTML redirects with an action-specific message, and JSON returns HTTP 400 with `error: confirmation_required`. A search of this repository, including Telegram handlers and scripts, found no caller of `/bot/stop/`, `/bot/resume/`, or `/bot/status/` other than the dashboard form, its script, tests, and docs, so JSON has no compatibility exception. A confirmed HTML post then redirects to a safe same-origin `next` or `Referer`, falling back to `/dashboard/#control-seguro`. Targets that point at the pause, resume, or status URLs are rejected. The redirect carries "Pausa solicitada" or "Reanudación solicitada". The control card shows that requested state, the row time in America/Buenos_Aires (ART), the user email, and the reason. With JavaScript, the same POST is sent as `Accept: application/json` and the card updates in place. A failed, non-JSON, or aborted response does not submit the form again. The card shows "Resultado incierto. No se reenvió el pedido.", re-reads `GET /bot/status/`, and keeps that warning. "Reintentar el pedido" is the only later POST. While a request is in flight the pause and resume controls are disabled, and an older response sequence cannot replace a newer card state. Clients that do not advertise `text/html` keep the previous JSON object after confirmed PAUSE or RUN. Login and CSRF rules are unchanged. Pause, resume, and status require staff or superuser; a signed-in user who is neither receives HTTP 403 and no control row is written. Without JavaScript, the browser submits the form once and follows the redirect.
 
 `/health/` is public and side-effect-free. It reports only Django web-process liveness for hosting keepalive checks; bot operational health remains sourced from `bot.bot_healthcheck` in dashboard views.
 

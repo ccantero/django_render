@@ -26,21 +26,31 @@
 </head>
 	<body class="{% block body_class %}{% endblock %}">
 	<nav class="navbar navbar-expand-lg techfont mynav" id='navbar'>
+		{% block navbar_brand %}
 		<a class='navbar-brand mynav' href="{% url 'home' %}">Cantero Solutions!</a>
+		{% endblock %}
 		<button class="navbar-toggler" type="button" aria-controls="navbar-menu" aria-expanded="false" aria-label="Abrir el menú">
 			<span class="navbar-toggler-icon"></span>
 		</button>
 		<div class="collapse navbar-collapse" id="navbar-menu">
 		<ul class='nav navbar-nav ml-auto'>
+			{% block navbar_public_links %}
 			<li><a class="nav-link" href="{% url 'currencyconverter:cotizaciones' %}">Cotizaciones</a></li>
 			<li><a class="nav-link" href="{% url 'currencyconverter:calculadora' %}">Calculadora UVA</a></li>
 			<li><a class="nav-link" href="{% url 'prescriptions:galeno_hub' %}">Prescripciones Galeno</a></li>
 			<li><a class="nav-link" href="{% url 'dashboard_demo' %}">Demo Dashboard</a></li>
+			{% endblock %}
+			{% if request.user.is_staff or request.user.is_superuser %}
+				<li><a class="nav-link" href="{% url 'control_tower' %}">Control Tower</a></li>
+				<li><a class="nav-link" href="{% url 'trader_buy' %}">Portafolio V2</a></li>
+			{% endif %}
+			{% block navbar_site_tools %}
 			{% if request.user.is_authenticated %}
 				<li><a class="nav-link" href="{% url 'dust_dashboard' %}">Dust / Residuals</a></li>
 				{% if passkeys_enabled %}<li><a class="nav-link" href="{% url 'passkey_manage' %}">Seguridad / Passkeys</a></li>{% endif %}
 			{% endif %}
 			<li><a class="nav-link" href="{% url 'aboutMe' %}">About me!</a></li>
+			{% endblock %}
 			{% if request.user.is_authenticated %}
 				<li>
 					<form method="post" action="{% url 'logout' %}" class="form-inline my-0">

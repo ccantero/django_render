@@ -1,0 +1,2 @@
+# Optional driver required by BinanceBot's canonical reader.
+psycopg[binary]==3.2.13

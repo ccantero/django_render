@@ -76,11 +76,13 @@ function harness() {
     attributes: { "data-bot-control-action": "pause" }
   });
   const resumeReason = control({ name: "reason", value: "continuar", type: "text" });
+  const resumeConfirm = control({ name: "confirm", value: "yes", type: "checkbox", checked: true });
   const resumeButton = control({ type: "submit" });
   const resumeForm = control({
     classes: ["bot-control-form"],
     action: "/bot/resume/",
-    elements: [control({ name: "csrfmiddlewaretoken", value: "csrf-token", type: "hidden" }), resumeReason, resumeButton],
+    elements: [control({ name: "csrfmiddlewaretoken", value: "csrf-token", type: "hidden" }),
+      resumeReason, resumeConfirm, resumeButton],
     attributes: { "data-bot-control-action": "resume" }
   });
   const state = control({ textContent: "Estado solicitado: en ejecución", attributes: { "data-status": "running" } });
@@ -89,7 +91,7 @@ function harness() {
   const reasonText = control({ textContent: "—" });
   const flash = control();
   const retry = control({ type: "button", hidden: true });
-  const nodes = [csrf, reason, confirm, next, pauseButton, resumeReason, resumeButton, retry];
+  const nodes = [csrf, reason, confirm, next, pauseButton, resumeReason, resumeConfirm, resumeButton, retry];
   const panel = control({ attributes: { "data-status-url": "/bot/status/" } });
   panel.querySelector = (selector) => {
     const found = {
@@ -288,6 +290,7 @@ test("an older response cannot overwrite a newer requested state", async () => {
 
   const resume = ui.panel.dispatch("submit", { target: ui.resumeForm, preventDefault() {} });
   await flush();
+  assert.equal(ui.requests[1].options.body.get("confirm"), "yes");
   assert.equal(ui.panel.__botControl.currentSeq(), 2);
   assert.equal(ui.panel.__botControl.applyIfCurrent(1, {
     is_paused: true,

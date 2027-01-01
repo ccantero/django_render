@@ -18,7 +18,7 @@ class TelegramMessage(models.Model):
 
 
 class BotControl(models.Model):
-	is_paused = models.BooleanField(default=False)
+	is_paused = models.BooleanField(default=True)
 	updated_at = models.DateTimeField(auto_now=True)
 	updated_by = models.ForeignKey(
 		settings.AUTH_USER_MODEL,
@@ -30,8 +30,10 @@ class BotControl(models.Model):
 
 	@classmethod
 	def get_solo(cls):
-		control, _ = cls.objects.get_or_create(pk=1)
-		return control
+		control = cls.objects.filter(pk=1).first()
+		if control and type(control.is_paused) is bool and control.updated_at:
+			return control
+		return None
 
 	def __str__(self):
 		return "Paused" if self.is_paused else "Running"
