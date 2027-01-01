@@ -1,6 +1,6 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.1.1
+doc_version: 1.1.2
 schema_version: unknown
 runtime_min_version: 4.0.0
 last_verified_at: 2027-01-01
@@ -152,7 +152,10 @@ verified holdings and balances entirely.
 ## Current positions and latest operations (Django 4.3.0)
 
 **Posiciones actuales** lists the confirmed and uncertain capacity symbols
-from the canonical reader, including symbols omitted from holding detail.
+from the canonical reader, including symbols omitted from holding detail
+with an explicitly unverified scope. Verified HOLD-only reservations from
+legacy reports are excluded from this TRADING card; the original capacity
+summary is not recalculated.
 Only the verified `TRADING` scope contributes its same-scope `(value_usdt -
 cost_basis_usdt) / cost_basis_usdt * 100` when the mark is usable and cost
 is complete and positive. If capacity is unavailable, evidenced TRADING
@@ -163,8 +166,9 @@ Raw publication v2 / live snapshot JSON 2.2.0 adds independent
 `operational.sell_evidence`. The compatible reader accepts raw v1 as well;
 missing, expired, invalid, omitted, or mismatched quantity evidence does
 not become a waiting state. Django displays the bot's finalized SELL
-decision, selected-trade decision when available, precheck/outcome, and
-evaluation time. A journal advance labels the observation as the last
+decision, selected-trade decision only with independent freshness and
+matching economic cut, final precheck/blocker (including full fallback
+distinct from the original partial TP check), outcome and evaluation time. A journal advance labels the observation as the last
 evaluation, not a current queue assertion. Published SELL is not a fill.
 Django never calculates SL/TP from the displayed return. See
 [SELL evidence contract][sell-evidence].
@@ -172,11 +176,17 @@ Django never calculates SL/TP from the displayed return. See
 **Últimas operaciones** is a staff/superuser-only read of at most ten
 terminal SUCCESS BUY/SELL revisions, descending journal sequence, on the
 configured stream and account through the existing V2 journal connection
-and timeout. It is a separate read cut, not atomic with the portfolio.
-BUY shows executed gross quote and the originating trader ID (internal and
-manual IDs have readable labels). SELL shows its persisted reason, FIFO
-realized net PnL and percentage on allocated cost only when both accounting
-cost statuses are KNOWN and the allocated cost is positive. Missing basis
+and timeout. A materialized backward-index tail scans at most 512 journal
+rows; fewer than ten matches at the limit are labeled partial coverage,
+including zero matches. It is a separate read cut, not atomic with the
+portfolio.
+BUY shows executed gross quote, recorded reason and originating trader ID
+(internal and manual IDs have readable labels). Both show the recorded FULL
+or PARTIAL execution kind, or unknown. SELL shows its persisted reason, FIFO
+realized net PnL **as originally settled**, and percentage on allocated cost
+only when both accounting cost statuses are KNOWN and the allocated cost is
+positive. Subsequent corrections can change effective accounting and are not
+replayed by this history. Missing basis
 is explicit, not zero. Execution timestamps are Buenos Aires time.
 PENDING, UNKNOWN, FAIL and publication alone are not successful settlements.
 An unavailable history read does not invalidate the portfolio or manual
@@ -188,7 +198,8 @@ the Bearer API.
 When the remote portfolio function is already available, upgrade Django
 **before** the producer starts publishing raw v2 SELL evidence. The pinned
 reader accepts earlier raw v1 publications; the previous strict reader does
-not accept raw v2. No settings, grants or migrations are needed for this
+not accept raw v2. Do not roll back to a V1-only reader while V2 remains
+published; first restore a verified V1 publication. No settings, grants or migrations are needed for this
 upgrade. First review CI in both repositories, then verify the exact reader
 pin against the accepted BinanceBot change and review the actual main SHAs
 before separately authorizing the deployments. On a squash merge, preserve

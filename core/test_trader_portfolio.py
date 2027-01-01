@@ -119,7 +119,7 @@ class TraderPortfolioViews(TestCase):
                 ],
             }},
             "buy_eligibility": {"capacity_occupying_symbols": {
-                "confirmed": ["ETHUSDT", "SOLUSDT"], "with_unknown_reserved": ["ETHUSDT", "SOLUSDT", "OPUSDT"],
+                "confirmed": ["ETHUSDT", "SOLUSDT", "BNBUSDT"], "with_unknown_reserved": ["ETHUSDT", "SOLUSDT", "BNBUSDT", "OPUSDT"],
             }},
             "holdings": {"positive_asset_count": 2, "detail": [
                 {"asset": "ETH", "symbol": "ETHUSDT", "classification": "MATERIAL",
@@ -128,18 +128,18 @@ class TraderPortfolioViews(TestCase):
                  "scopes": {"HOLD": {"quantity": "2", "cost_basis_usdt": "100", "value_usdt": "110"}}},
             ]},
         }
-        recent.return_value = [
+        recent.return_value = ([
             ("SellRequest", "protective-owner", "OPUSDT", "stop_loss_reached",
-             "2026-12-31T13:00:00Z", "9.70", "10.0", "-0.31", "KNOWN", "KNOWN"),
+             "2026-12-31T13:00:00Z", "9.70", "10.0", "-0.31", "KNOWN", "KNOWN", "FULL"),
             ("BuyRequest", "grok-bot", "ZENUSDT", "momentum",
-             "2026-12-31T12:00:00Z", "10", "10", None, "KNOWN", "KNOWN"),
+             "2026-12-31T12:00:00Z", "10", "10", None, "KNOWN", "KNOWN", "FULL"),
             ("BuyRequest", "runtime-threshold", "DOTUSDT", "signal",
-             "2026-12-31T11:00:00Z", "10", "10", None, "KNOWN", "KNOWN"),
+             "2026-12-31T11:00:00Z", "10", "10", None, "KNOWN", "KNOWN", "FULL"),
             ("SellRequest", "runtime-threshold", "LINKUSDT", "take_profit_reached",
-             "2026-12-31T10:00:00Z", "10.5", "10", "0.5", "KNOWN", "KNOWN"),
+             "2026-12-31T10:00:00Z", "10.5", "10", "0.5", "KNOWN", "KNOWN", "PARTIAL"),
             ("SellRequest", "external", "OTHERUSDT", "discretionary",
-             "2026-12-31T09:00:00Z", "10", None, None, "UNKNOWN", "KNOWN"),
-        ]
+             "2026-12-31T09:00:00Z", "10", None, None, "UNKNOWN", "KNOWN", "FULL"),
+        ], True)
         self.client.force_login(operator())
         page = self.client.get(PAGE)
         self.assertContains(page, "Posiciones actuales")
@@ -147,6 +147,11 @@ class TraderPortfolioViews(TestCase):
         self.assertContains(page, "Monitoreando SL/TP")
         self.assertContains(page, "SOLUSDT")
         self.assertContains(page, "OPUSDT")
+        self.assertContains(page, "alcance no verificado")
+        self.assertContains(page, "originalmente liquidado")
+        self.assertContains(page, "Ejecución parcial")
+        self.assertContains(page, "momentum")
+        self.assertContains(page, "Historial parcial")
         self.assertContains(page, "Últimas operaciones")
 
         for line in ("SELL · Stop Loss", "-3,10%", "BUY · grok-bot", "BUY · Bot interno",
@@ -175,7 +180,7 @@ class TraderPortfolioViews(TestCase):
         from core.trader_activity import current_positions
 
         row = dict(asset="ETH", symbol="ETHUSDT", scope="TRADING", quantity="1", fresh=True,
-                   decision="TAKE_PROFIT", outcome="NO_EXIT_SIGNAL", selected_decision="NO_EXIT_SIGNAL")
+                   decision="TAKE_PROFIT", outcome="NO_EXIT_SIGNAL", selected_decision="NO_EXIT_SIGNAL", selected_fresh=True)
         evidence = dict(status="FRESH", journal_tip_current=False, detail=[row])
         scope = dict(quantity="1", value_usdt="105", cost_basis_usdt="100")
         portfolio = dict(accounting={"status": "VERIFIED"},
@@ -187,9 +192,17 @@ class TraderPortfolioViews(TestCase):
         position, = current_positions(portfolio)
         self.assertEqual(position["status"], "Monitoreando SL/TP")
         self.assertTrue(position["historical"])
-        row.update(outcome="PUBLISHED", selected_decision="TAKE_PROFIT")
+        row.update(outcome="PUBLISHED", selected_decision="TAKE_PROFIT", selected_fresh=False)
+        self.assertEqual(current_positions(portfolio)[0]["status"], "SL/TP sin evidencia vigente")
+        row["selected_fresh"] = True
         position, = current_positions(portfolio)
         self.assertEqual(position["status"], "TP publicado · ejecución sin confirmar")
+        row.update(outcome="NO_TRADEABLE_EXIT", precheck="min_notional",
+                   fallback={"planned_to_sell": "1", "precheck": "max_quantity"}, blocker="max_quantity")
+        self.assertEqual(current_positions(portfolio)[0]["status"], "TP no ejecutable")
+        row["fallback"]["precheck"] = "min_notional"
+        row["blocker"] = "min_notional"
+        self.assertEqual(current_positions(portfolio)[0]["status"], "TP bloqueado · mínimo Binance")
         row["fresh"] = False
         position, = current_positions(portfolio)
         self.assertEqual(position["status"], "SL/TP sin evidencia vigente")
@@ -215,12 +228,15 @@ class TraderPortfolioViews(TestCase):
 
         cursor = MagicMock()
         journal.return_value.cursor.return_value.__enter__.return_value = cursor
-        cursor.fetchall.return_value = []
-        self.assertEqual(trader.recent_operations(), [])
+        cursor.fetchall.return_value = [(None,) * 11 + (False,)]
+        self.assertEqual(trader.recent_operations(), ([], False))
         sql, parameters = cursor.execute.call_args.args
         self.assertEqual(parameters, [STREAM, "fixture"])
-        self.assertIn("stream_id=%s AND account_ref=%s", sql)
+        self.assertIn("WHERE stream_id=%s", sql)
+        self.assertIn("account_ref=%s", sql)
+        self.assertIn("MATERIALIZED", sql)
+        self.assertIn("LIMIT 512", sql)
         self.assertIn("payload->>'status'='SUCCESS'", sql)
         self.assertIn("ORDER BY seq DESC LIMIT 10", sql)
-        self.assertTrue(sql.strip().startswith("SELECT"))
+        self.assertTrue(sql.strip().startswith("WITH"))
         self.assertEqual(cursor.execute.call_count, 1)

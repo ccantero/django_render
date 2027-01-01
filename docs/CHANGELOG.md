@@ -1,13 +1,25 @@
 ---
 doc_id: changelog
-doc_version: 1.1.94
+doc_version: 1.1.95
 schema_version: unknown
 runtime_min_version: unknown
-last_verified_at: 2026-12-31
+last_verified_at: 2027-01-01
 source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Harden 4.3.0 activity before rollout
+
+- Expire selected SELL evidence independently and prefer the final fallback
+  precheck. Separate verified TRADING from missing-scope capacity and exclude
+  legacy verified HOLD-only reserves from the TRADING list.
+- Materialize the indexed last 512 journal records before finding up to ten
+  successes. Label incomplete history, partial executions, BUY reasons and
+  originally settled PnL; no new index, migration, or permission.
+- Native disposable PostgreSQL 16.2 with canonical migrations, scoped readers
+  and the staff page: 10,005 journal rows, 512 backward-index rows examined,
+  21 shared buffers, 3.384 ms measured query. Selected trade expiry verified.
 
 ## 2026-12-31 - 4.3.0 Portfolio position and operation activity
 

@@ -47,7 +47,9 @@ def _decision(row):
         if decision == "BLOCKED":
             return "Venta bloqueada"
         trigger = {"STOP_LOSS": "SL", "TAKE_PROFIT": "TP"}.get(decision, "Venta")
-        if row.get("precheck") == "min_notional":
+        fallback = row.get("fallback") or {}
+        final_check = row.get("blocker") or fallback.get("precheck") or row.get("precheck")
+        if final_check == "min_notional":
             return f"{trigger} bloqueado · mínimo Binance"
         return f"{trigger} no ejecutable"
     if decision == "NO_EXIT_SIGNAL":
@@ -71,11 +73,18 @@ def current_positions(portfolio):
     evidence = operational.get("sell_evidence") or {}
     decisions = {r["asset"]: r for r in evidence.get("detail", [])} if evidence.get("status") == "FRESH" else {}
     holdings = {}
+    known_hold_only = set()
     for item in (portfolio.get("holdings") or {}).get("detail", []):
         scope = item.get("scopes", {}).get("TRADING")
         quantity = _number(scope.get("quantity")) if scope else None
+        symbol = item.get("symbol") or item["asset"]
         if quantity is not None and quantity > 0:
-            holdings[item.get("symbol") or item["asset"]] = (item, scope, quantity)
+            holdings[symbol] = (item, scope, quantity)
+        else:
+            hold = item.get("scopes", {}).get("HOLD") or {}
+            hold_quantity = _number(hold.get("quantity"))
+            if (scope is None or quantity == 0) and hold_quantity is not None and hold_quantity > 0:
+                known_hold_only.add(symbol)
 
     if eligibility is not None:
         confirmed = set(eligibility["confirmed"])
@@ -89,6 +98,8 @@ def current_positions(portfolio):
     result = []
     for symbols, capacity in groups:
         for symbol in symbols:
+            if symbol in known_hold_only:
+                continue
             item, scope, quantity = holdings.get(symbol, ({}, {}, None))
             value, cost = _number(scope.get("value_usdt")), _number(scope.get("cost_basis_usdt"))
             change = _percent(value - cost, cost) if (
@@ -99,7 +110,9 @@ def current_positions(portfolio):
             historical = False
             blocker = None
             if (row and row.get("fresh") is True and row.get("scope") == "TRADING"
-                    and row.get("symbol") == symbol and _number(row.get("quantity")) == quantity):
+                    and row.get("symbol") == symbol and _number(row.get("quantity")) == quantity
+                    and row.get("selected_fresh") is not False
+                    and (row.get("selected_decision") is None or row.get("selected_fresh") is True)):
                 status = _decision(row)
                 historical = evidence.get("journal_tip_current") is not True
                 blocker = row.get("blocker") if row.get("outcome") in {
@@ -107,7 +120,7 @@ def current_positions(portfolio):
                 } else None
             elif not item:
                 status = "Detalle de posición no disponible"
-            result.append(dict(asset=item.get("asset", symbol), symbol=symbol, capacity=capacity,
+            result.append(dict(asset=item.get("asset", symbol), symbol=symbol, capacity=capacity if item else f"{capacity} · alcance no verificado",
                                percent=_signed(change), sign=_sign(change), status=status,
                                historical=historical, blocker=blocker))
     return result
@@ -118,7 +131,7 @@ def recent_activity(rows):
     if rows is None:
         return None
     result = []
-    for kind, trader_id, symbol, reason, stamp, executed, allocated, pnl, cost_status, fee_status in rows:
+    for kind, trader_id, symbol, reason, stamp, executed, allocated, pnl, cost_status, fee_status, execution_kind in rows:
         amount = _number(executed)
         if amount is None or amount <= 0:
             continue
@@ -140,5 +153,6 @@ def recent_activity(rows):
         if when is not None and not is_aware(when):
             when = None
         result.append(dict(symbol=symbol, action=action, source=source, executed_at=when,
-                           sell=sell, gross=amount, pnl=pnl, percent=_signed(pct), sign=_sign(pct)))
+                           sell=sell, gross=amount, pnl=pnl, percent=_signed(pct), sign=_sign(pct),
+                           reason=reason if not sell else None, execution_kind=execution_kind))
     return result

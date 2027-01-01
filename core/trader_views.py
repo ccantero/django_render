@@ -57,7 +57,10 @@ def buy(request):
     except DatabaseError:
         return render(request, "buy.html", context | {"error": "journal_unavailable"}, status=503)
     try:
-        context["recent_activity"] = trader_activity.recent_activity(trader.bounded(trader.recent_operations))
+        history = trader.bounded(trader.recent_operations)
+        if history is not None:
+            rows, context["history_partial"] = history
+            context["recent_activity"] = trader_activity.recent_activity(rows)
     except DatabaseError:
         # Optional history cannot invalidate the existing portfolio or controls.
         pass

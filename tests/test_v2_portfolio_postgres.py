@@ -129,8 +129,21 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
                 quotes = {asset: dict(bid_price=bid, ask_price=ask, bid_quantity="1", ask_quantity="1",
                                       acquired_at=mark_at)
                           for asset, bid, ask in (("ETH", "39", "41"), ("BNB", "600", "600"))}
+            sell_decisions = None
+            if getattr(request, "param", None) == "sell_activity":
+                sell_decisions = (dict(
+                    asset="ETH", symbol="ETHUSDT", scope="TRADING", materiality="MATERIAL", quantity="0.125",
+                    price="1600", observed_at=mark_at, mark_source="binance-spot-rolling-1m",
+                    reference_price="1200", reference_source="v2-committed-known-basis", rule_version="fixture-v1",
+                    stop_loss_pct="3", take_profit_pct="5", stop_loss_met=False, take_profit_met=True,
+                    decision="TAKE_PROFIT", outcome="NO_TRADEABLE_EXIT", blocker="max_quantity",
+                    precheck="min_notional", fallback={"planned_to_sell": "0.125", "precheck": "max_quantity"},
+                    selected_trade={"decision": "TAKE_PROFIT", "observed_at": (now - timedelta(seconds=119)).isoformat(),
+                                    "mark_source": "binance-last-trade", "economic_watermark": 0},
+                ),)
             sample = PortfolioObservation({"balances": balances, "watermark": 1}, marks, now.isoformat(),
-                                          1, 1, 0, projection_version=version, rows=rows, inventory_quotes=quotes)
+                                          1, 1, 0, projection_version=version, rows=rows, inventory_quotes=quotes,
+                                          sell_decisions=sell_decisions)
             with (AccountGuard(account, tmp_path) as guard,
                   closing(OnlinePortfolio(tmp_path, STREAM, pin, guard=guard, opening_message_id=opening)) as online):
                 side, outcome = ("BUY", "NO_PROPOSAL") if mixed_scope else ("SELL", None)
@@ -369,3 +382,102 @@ def test_control_tower_reads_current_evidence_using_scoped_journal_role(disposab
     admin.execute("DROP TABLE v2.operational_status")
     assert trader.bounded_read_or_write(*args) == ('ok', False, {})
     assert admin.execute("SELECT next_seq FROM v2.streams").fetchone() == (2,)
+
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("disposable_portfolio", ["sell_activity"], indirect=True)
+@TARGET
+@AGENTS
+def test_staff_activity_uses_raw_v2_and_bounded_canonical_journal(disposable_portfolio, monkeypatch, record_property):
+    from core import control_tower, trader
+
+    admin, _, service, _, now, admin_url = disposable_portfolio
+    pg = service.psycopg
+    password = uuid4().hex
+    admin.execute(pg.sql.SQL("CREATE ROLE activity_test LOGIN PASSWORD {}").format(pg.sql.Literal(password)))
+    admin.execute("GRANT USAGE ON SCHEMA v2 TO activity_test")
+    admin.execute("GRANT SELECT (stream_id, account_ref, next_seq, accounting_rules_version) ON v2.streams TO activity_test")
+    admin.execute(pg.sql.SQL("GRANT SELECT ({}) ON v2.messages TO activity_test").format(
+        pg.sql.SQL(", ").join(map(pg.sql.Identifier, control_tower.READ_COLUMNS))))
+    journal_url = f"postgresql://activity_test:{password}@{admin_url.split('@', 1)[1]}"
+    monkeypatch.setitem(connections.databases, "v2",
+                        connections["default"].settings_dict.copy() | dj_database_url.parse(journal_url))
+
+    # Sparse journal: one older SUCCESS outside the bounded tail plus
+    # three successes, including a partial SELL, a BUY and unknown basis.
+    def settlement(seq, kind, symbol, reason, execution, known=True):
+        payload = dict(status="SUCCESS", requested=dict(symbol=symbol, reason=reason),
+                       outcome=dict(executed_quote_quantity="10.5", executed_at_end=now.isoformat(),
+                                    execution_kind=execution),
+                       accounting_summary=dict(allocated_cost_usdt="10" if known else None,
+                                               realized_pnl_usdt="0.5" if known else None,
+                                               cost_status="KNOWN" if known else "UNKNOWN", fee_cost_status="KNOWN"))
+        admin.execute("""
+            INSERT INTO v2.messages(stream_id,account_ref,message_id,seq,type,contract_version,
+                accounting_rules_version,recorded_at,operation_id,revision,trader_id,submission_key,client_order_id,
+                body_hash,payload)
+            VALUES (%s,'fixture',%s,%s,%s,'0.0.1','0.0.1',%s,%s,3,'activity-trader',%s,%s,'fixture',%s::jsonb)
+        """, (STREAM, uuid4(), seq, kind, now, uuid4(), f"key-{seq}", f"order-{seq}", json.dumps(payload)))
+
+    settlement(2, "SellRequest", "OLDERUSDT", "stop_loss_reached", "FULL")
+    admin.execute("""
+        INSERT INTO v2.messages(stream_id,account_ref,message_id,seq,type,contract_version,
+                                accounting_rules_version,recorded_at,payload)
+        SELECT %s,'fixture',gen_random_uuid(),n,'Reconciliation','0.0.1','0.0.1',%s,'{}'
+        FROM generate_series(3, 10001) AS n
+    """, (STREAM, now))
+    settlement(10002, "SellRequest", "PARTIALUSDT", "take_profit_reached", "PARTIAL")
+    settlement(10003, "BuyRequest", "BUYUSDT", "momentum", "FULL")
+    settlement(10004, "SellRequest", "UNKNOWNUSDT", "stop_loss_reached", "FULL", known=False)
+    admin.execute("""
+        INSERT INTO v2.messages(stream_id,account_ref,message_id,seq,type,contract_version,
+                                accounting_rules_version,recorded_at,payload)
+        VALUES (%s,'fixture',gen_random_uuid(),10005,'Reconciliation','0.0.1','0.0.1',%s,
+                '{"kind":"CORRECTION","correction_id":"later-cost-correction"}')
+    """, (STREAM, now))
+    admin.execute("UPDATE v2.streams SET next_seq=10006 WHERE stream_id=%s", (STREAM,))
+    admin.execute("ANALYZE v2.messages")
+
+    with pg.connect(journal_url) as journal:
+        plan = journal.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + trader._RECENT_OPERATIONS_SQL,
+                               (STREAM, "fixture")).fetchone()[0][0]
+        def nodes(node):
+            yield node
+            for child in node.get("Plans", []):
+                yield from nodes(child)
+        scans = [node for node in nodes(plan["Plan"]) if node.get("Relation Name") == "messages"]
+        assert len(scans) == 1
+        scan = scans[0]
+        assert scan["Node Type"] in ("Index Scan", "Index Only Scan")
+        assert scan["Scan Direction"] == "Backward" and scan["Actual Rows"] <= 512
+        record_property("history_journal_rows", scan["Actual Rows"])
+        record_property("history_plan_ms", plan["Execution Time"])
+        record_property("history_shared_blocks", plan["Plan"].get("Shared Hit Blocks", 0)
+                        + plan["Plan"].get("Shared Read Blocks", 0))
+        print("bounded history EXPLAIN", scan["Actual Rows"], plan["Execution Time"],
+              plan["Plan"].get("Shared Hit Blocks"), plan["Plan"].get("Shared Read Blocks"))
+
+    clock = now
+    read_remote = service.read_remote_portfolio
+    monkeypatch.setattr(service, "read_remote_portfolio",
+                        lambda *args, **kwargs: read_remote(*args, **kwargs, clock=lambda: clock.isoformat()))
+    client = Client()
+    client.force_login(operator())
+    page = client.get(PAGE)
+    assert page.status_code == 200, page.content
+    html = page.content.decode()
+    assert "TP no ejecutable" in html and "max_quantity" in html
+    assert "TP bloqueado · mínimo Binance" not in html
+    assert "Historial parcial" in html and "OLDERUSDT" not in html
+    assert "Ejecución parcial" in html and "momentum" in html and "originalmente liquidado" in html
+    assert "+5,00%" in html and "Sin PnL" in html
+    by_symbol = {row["symbol"]: row for row in page.context["recent_activity"]}
+    assert by_symbol["PARTIALUSDT"]["execution_kind"] == "PARTIAL"
+    assert by_symbol["PARTIALUSDT"]["percent"] == "+5,00"
+    assert by_symbol["UNKNOWNUSDT"]["pnl"] is None
+    clock += timedelta(seconds=2)
+    expired = client.get(PAGE).content.decode()
+    assert "SL/TP sin evidencia vigente" in expired
+    assert "TP no ejecutable" not in expired
+    assert admin.execute("SELECT next_seq FROM v2.streams").fetchone() == (10006,)
