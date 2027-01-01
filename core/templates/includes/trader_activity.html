@@ -4,6 +4,7 @@
   {% if current_positions == None %}
     <p class="trader-note">Posiciones sin verificar.</p>
   {% else %}
+    {% if positions_coverage_incomplete %}<p class="trader-note">Cobertura de posiciones TRADING incompleta. Cupos sin verificar.</p>{% endif %}
     <ul class="trader-activity">
       {% for position in current_positions %}
         <li>
@@ -17,7 +18,13 @@
           </div>
         </li>
       {% empty %}
-        <li>Sin posiciones que ocupen cupo.</li>
+        {% if not positions_coverage_incomplete %}
+          {% if portfolio.buy_eligibility.capacity_occupying_symbols != None %}
+            <li>Sin posiciones que ocupen cupo.</li>
+          {% else %}
+            <li>Sin posiciones TRADING registradas.</li>
+          {% endif %}
+        {% endif %}
       {% endfor %}
     </ul>
     {% if portfolio.operational.sell_evidence.status == "FRESH" %}

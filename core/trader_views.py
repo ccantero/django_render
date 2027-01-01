@@ -36,8 +36,10 @@ def _error(request, code, status):
 @require_GET
 def buy(request):
     portfolio = trader_portfolio.read()
+    positions = trader_activity.current_positions(portfolio)
     context = {"portfolio": portfolio, "desired": trader_evidence.desired_state(),
-               "current_positions": trader_activity.current_positions(portfolio), "recent_activity": None}
+               "current_positions": positions, "recent_activity": None,
+               "positions_coverage_incomplete": trader_activity.positions_coverage_incomplete(portfolio, positions)}
     try:
         stream, account = trader.target()
         setting = AppSetting.objects.filter(key="v2.internal_buy." + stream).first()

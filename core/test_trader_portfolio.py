@@ -168,6 +168,52 @@ class TraderPortfolioViews(TestCase):
         recent.assert_not_called()
 
     @patch("core.trader.current", return_value=None)
+    @patch("core.trader.recent_operations", return_value=([], False))
+    @patch("core.trader_portfolio.read")
+    def test_current_positions_distinguishes_truncated_unknown_capacity_from_verified_empty(self, read, recent, current):
+        hold = {"asset": "BNB", "symbol": "BNBUSDT",
+                "scopes": {"HOLD": {"quantity": "1", "cost_basis_usdt": "100"}}}
+        trading = {"asset": "ETH", "symbol": "ETHUSDT",
+                   "scopes": {"TRADING": {"quantity": "0.1", "cost_basis_usdt": "100"}}}
+        self.client.force_login(operator())
+        for count, rows, omitted, incomplete in (
+            (1, [hold], 1, True),
+            (2, [hold, trading], 1, True),
+            (None, [hold], 0, True),
+            (0, [hold], 1, False),
+            (1, [hold, trading], 1, False),
+        ):
+            with self.subTest(count=count, omitted=omitted, incomplete=incomplete):
+                holdings = {"positive_asset_count": len(rows) + omitted,
+                            "detail": rows, "detail_omitted_count": omitted}
+                if count is not None:
+                    holdings["trading_asset_count"] = count
+                read.return_value = {
+                    "status": "DEGRADED", "accounting": {"status": "VERIFIED"},
+                    "buy_eligibility": None, "holdings": holdings,
+                }
+                page = self.client.get(PAGE)
+                self.assertNotContains(page, "Sin posiciones que ocupen cupo.")
+                if incomplete:
+                    self.assertContains(page, "Cobertura de posiciones TRADING incompleta.")
+                    self.assertNotContains(page, "Sin posiciones TRADING registradas.")
+                else:
+                    self.assertNotContains(page, "Cobertura de posiciones TRADING incompleta.")
+                    if count == 0:
+                        self.assertContains(page, "Sin posiciones TRADING registradas.")
+                if trading in rows:
+                    self.assertContains(page, "Cupo sin verificar")
+                    self.assertEqual(len(page.context["current_positions"]), 1)
+
+        # A verified empty canonical capacity list can still report zero slots.
+        read.return_value["buy_eligibility"] = {
+            "capacity_occupying_symbols": {"confirmed": [], "with_unknown_reserved": []},
+        }
+        page = self.client.get(PAGE)
+        self.assertContains(page, "Sin posiciones que ocupen cupo.")
+        self.assertNotContains(page, "Cobertura de posiciones TRADING incompleta.")
+
+    @patch("core.trader.current", return_value=None)
     @patch("core.trader.recent_operations", side_effect=DatabaseError("journal timeout"))
     @patch("core.trader_portfolio.read", return_value={"status": "UNAVAILABLE"})
     def test_optional_history_failure_does_not_break_manual_page(self, read, history, current):

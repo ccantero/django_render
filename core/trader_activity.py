@@ -126,6 +126,16 @@ def current_positions(portfolio):
     return result
 
 
+def positions_coverage_incomplete(portfolio, positions):
+    """Only assert empty TRADING when the verified scope count proves it."""
+    if positions is None:
+        return False  # Accounting/holdings unavailable is rendered separately.
+    if (portfolio.get("buy_eligibility") or {}).get("capacity_occupying_symbols") is not None:
+        return False  # Canonical capacity lists include omitted holding details.
+    count = (portfolio.get("holdings") or {}).get("trading_asset_count")
+    return type(count) is not int or count != len(positions)
+
+
 def recent_activity(rows):
     """Format successful settlements only, without inventing missing FIFO PnL."""
     if rows is None:

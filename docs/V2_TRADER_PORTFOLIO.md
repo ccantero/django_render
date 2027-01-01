@@ -1,6 +1,6 @@
 ---
 doc_id: v2-trader-portfolio
-doc_version: 1.1.2
+doc_version: 1.1.3
 schema_version: unknown
 runtime_min_version: 4.0.0
 last_verified_at: 2027-01-01
@@ -155,7 +155,11 @@ verified holdings and balances entirely.
 from the canonical reader, including symbols omitted from holding detail
 with an explicitly unverified scope. Verified HOLD-only reservations from
 legacy reports are excluded from this TRADING card; the original capacity
-summary is not recalculated.
+summary is not recalculated. If capacity is unavailable, the fallback lists
+only visible verified TRADING holdings. Compare their count with
+`holdings.trading_asset_count`: missing or unequal coverage is explicitly
+incomplete, including when all TRADING detail was omitted. A verified zero
+TRADING count is shown independently of the still-unverified slot count.
 Only the verified `TRADING` scope contributes its same-scope `(value_usdt -
 cost_basis_usdt) / cost_basis_usdt * 100` when the mark is usable and cost
 is complete and positive. If capacity is unavailable, evidenced TRADING
@@ -208,7 +212,7 @@ Django rollout. The initial enablement procedure below covers installations
 predating the remote portfolio function; it is not the upgrade procedure.
 
 1. Approve the actual BinanceBot main SHA corresponding to reader pin
-   `dc6171588956d411236f13b48745667dad95bf38` (reviewed candidate, not deployment authorization) and the exact Django release
+   `6b333e682417bea3100babf2c06dc810b2dd551a` (reviewed candidate, not deployment authorization) and the exact Django release
    commit that lands this PR on `main`. Use the PR's recorded head for review,
    then record and approve the actual merge or fast-forward SHA for Render.
    The guarded deployer requires the approved BinanceBot SHA to be the current
@@ -308,13 +312,13 @@ predating the remote portfolio function; it is not the upgrade procedure.
    in the runtime runbook. Removing the optional feature does not require
    restoring database history.
 
-[postgres]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/VPS_POSTGRES_RUNBOOK.md
-[budget]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
-[deploy]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#deploy-an-approved-release
-[remote]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
-[snapshot]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
+[postgres]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/VPS_POSTGRES_RUNBOOK.md
+[budget]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#portfolio-publication-disk-budget
+[deploy]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#deploy-an-approved-release
+[remote]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/RUNTIME.md#remote-portfolio-deployment-and-rollback
+[snapshot]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/DATA_CONTRACT.md#portfolio-snapshot-json-130
 
-[sell-evidence]: https://github.com/ccantero/binancebot/blob/dc6171588956d411236f13b48745667dad95bf38/docs/v2/DATA_CONTRACT.md#live-portfolio-snapshot-json-220
+[sell-evidence]: https://github.com/ccantero/binancebot/blob/6b333e682417bea3100babf2c06dc810b2dd551a/docs/v2/DATA_CONTRACT.md#live-portfolio-snapshot-json-220
 
 ## Validation
 

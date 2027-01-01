@@ -1,6 +1,6 @@
 ---
 doc_id: changelog
-doc_version: 1.1.95
+doc_version: 1.1.96
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2027-01-01
@@ -8,6 +8,18 @@ source_repo: django_render
 ---
 
 # Changelog
+
+## 2027-01-01 - Correct reader pin and incomplete positions coverage
+
+- Pin the reviewed BinanceBot #80 commit
+  `6b333e682417bea3100babf2c06dc810b2dd551a` and use it in rollout links.
+- When capacity is unavailable, a missing or mismatched verified TRADING
+  count labels the positions fallback incomplete, even if no row is visible.
+  An independently verified zero TRADING count is not a verified slot count.
+- The opt-in canonical PostgreSQL test accepts a fresh native disposable
+  database through the pinned Bot's exact resource-identity guard in addition
+  to the existing Docker harness. Native tests require a separate fresh
+  cluster for each test; the creating harness owns teardown.
 
 ## 2027-01-01 - Harden 4.3.0 activity before rollout
 

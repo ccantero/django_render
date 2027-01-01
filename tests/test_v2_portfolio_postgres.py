@@ -1,4 +1,4 @@
-"""Opt-in acceptance against a new PostgreSQL 16 container and the pinned reader."""
+"""Opt-in acceptance against disposable PostgreSQL 16 and the pinned reader."""
 
 import json
 import os
@@ -27,7 +27,7 @@ from core.test_trader_portfolio import PORTFOLIO
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_V2_PORTFOLIO_POSTGRES") != "1",
-    reason="requires a disposable Docker PostgreSQL instance and optional portfolio installation",
+    reason="requires disposable PostgreSQL and optional portfolio installation",
 )
 
 
@@ -47,23 +47,39 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
     def run(*args):
         return subprocess.check_output([*docker, *args], env=docker_env, text=True, timeout=60).strip()
 
-    run("run", "-d", "--name", name, "-p", "127.0.0.1::5432",
-        "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=portfolio_test", "postgres:16")
+    native = os.environ.get("V2_TEST_DATABASE_URL")
+    if native is None:
+        run("run", "-d", "--name", name, "-p", "127.0.0.1::5432",
+            "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=portfolio_test", "postgres:16")
     try:
-        port = run("port", name, "5432/tcp").split(":")[-1]
-        server = f"127.0.0.1:{port}/portfolio_test"
-        admin_url = f"postgresql://postgres:{password}@{server}"
+        if native is not None:
+            # Reuse the pinned Bot's exact disposable-resource guard. This
+            # verifies loopback, role/database, run ID, cluster ID and socket.
+            # The external harness owns cleanup; never reuse a seeded instance.
+            from v2.development_db import connect_disposable
+            admin_url = native
+            admin = connect_disposable(native)
+            admin.rollback()
+            admin.autocommit = True
+            if admin.execute("SELECT 1 FROM pg_namespace WHERE nspname='v2'").fetchone() is not None:
+                admin.close()
+                raise RuntimeError("native disposable database must be empty")
+            server = f"{admin.info.host}:{admin.info.port}/{admin.info.dbname}"
+        else:
+            port = run("port", name, "5432/tcp").split(":")[-1]
+            server = f"127.0.0.1:{port}/portfolio_test"
+            admin_url = f"postgresql://postgres:{password}@{server}"
+            deadline = monotonic() + 30
+            while True:
+                try:
+                    admin = pg.connect(admin_url, connect_timeout=2, autocommit=True)
+                    if admin.execute("SELECT pg_postmaster_start_time()").fetchone():
+                        break
+                except pg.OperationalError:
+                    if monotonic() >= deadline:
+                        raise
+                    sleep(.25)
         reader_url = f"postgresql://portfolio_reader:{reader_password}@{server}"
-        deadline = monotonic() + 30
-        while True:
-            try:
-                admin = pg.connect(admin_url, connect_timeout=2, autocommit=True)
-                if admin.execute("SELECT pg_postmaster_start_time()").fetchone():
-                    break
-            except pg.OperationalError:
-                if monotonic() >= deadline:
-                    raise
-                sleep(.25)
 
         with closing(admin):
             now = datetime.now(UTC)
@@ -93,7 +109,8 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
                 """, (STREAM, state_hash))
                 admin.execute(pg.sql.SQL("CREATE ROLE portfolio_reader LOGIN PASSWORD {}").format(
                     pg.sql.Literal(reader_password)))
-                admin.execute("GRANT CONNECT ON DATABASE portfolio_test TO portfolio_reader")
+                admin.execute(pg.sql.SQL("GRANT CONNECT ON DATABASE {} TO portfolio_reader").format(
+                    pg.sql.Identifier(admin.info.dbname)))
                 admin.execute("GRANT USAGE ON SCHEMA v2 TO portfolio_reader")
                 admin.execute("GRANT EXECUTE ON FUNCTION v2.read_portfolio_snapshot(uuid,text) TO portfolio_reader")
 
@@ -161,7 +178,8 @@ def disposable_portfolio(settings, monkeypatch, tmp_path, django_db_blocker, req
                 with django_db_blocker.unblock(), pg.connect(reader_url, autocommit=True) as reader:
                     yield admin, reader, service, config, now, admin_url
     finally:
-        run("rm", "-fv", name)
+        if native is None:
+            run("rm", "-fv", name)
 
 
 @TARGET

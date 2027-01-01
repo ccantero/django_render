@@ -1,6 +1,6 @@
 ---
 doc_id: kpi-registry
-doc_version: 1.0.66
+doc_version: 1.0.67
 schema_version: unknown
 runtime_min_version: unknown
 last_verified_at: 2027-01-01
@@ -25,6 +25,11 @@ These are health observations for operational review. [V2 operational contract](
 | TRADING open-position return | Verified scoped portfolio `(value_usdt - cost_basis_usdt) / cost_basis_usdt * 100` | Current usable mark, complete positive same-scope basis; approximate unrealized return, not an exit trigger. |
 | Settled SELL realized return | Terminal successful V2 settlement `accounting_summary.realized_pnl_usdt / allocated_cost_usdt * 100` | Known allocated and fee cost, positive allocated cost; net PnL as originally settled, not corrected accounting or aggregate performance. |
 | Last SELL evaluation disposition | Versioned bot `operational.sell_evidence`, actual TRADING decision/outcome | Verified matching quantity, cut and fresh row including independent selected-trade freshness; an advanced journal is last observation only, publication is not execution. |
+
+When capacity is unavailable, visible TRADING holdings are not a verified
+slot list. Fallback coverage is incomplete if the canonical trading-asset
+count is missing or differs from the visible TRADING count. A verified zero
+TRADING count does not imply a verified capacity summary.
 
 The staff-only PWA renders these diagnostics; they do not affect strategy,
 BUY admission, accounting, legacy KPI formulas or external Trader identity
